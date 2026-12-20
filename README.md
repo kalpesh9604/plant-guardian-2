@@ -23,7 +23,7 @@ No physical sensors, pumps, relays, or IoT hardware are required or controlled.
 
 ```text
 React browser app
-   | same-origin /api requests (Vite development proxy)
+   | API requests to the configured backend
    v
 Express REST API (default port 5000)
    | JWT-authenticated, user-scoped SQL
@@ -42,14 +42,14 @@ Use two PowerShell terminals from the project directory.
 ### 1. Install frontend dependencies
 
 ```powershell
-cd C:\Projects\plant-guardian
+cd C:\Projects\plant-guardian-git
 npm.cmd install
 ```
 
 ### 2. Configure and install the backend
 
 ```powershell
-cd C:\Projects\plant-guardian\server
+cd C:\Projects\plant-guardian-git\server
 npm.cmd install
 Copy-Item .env.example .env
 ```
@@ -61,7 +61,7 @@ Edit `server\.env` and set a private random `JWT_SECRET` of at least 32 characte
 In the first terminal:
 
 ```powershell
-cd C:\Projects\plant-guardian\server
+cd C:\Projects\plant-guardian-git\server
 npm.cmd run dev
 ```
 
@@ -72,11 +72,11 @@ The server listens on port 5000 by default. Override with `PORT` if needed. `COR
 In a second terminal:
 
 ```powershell
-cd C:\Projects\plant-guardian
+cd C:\Projects\plant-guardian-git
 npm.cmd run dev
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api` requests to `http://127.0.0.1:5000`, avoiding frontend/backend port mismatches in development. If the backend is hosted elsewhere, set `VITE_API_BASE_URL` before building.
+Open `http://localhost:5173`. By default, the frontend connects to `http://localhost:5000/api` in development and `https://plant-guardian-2.onrender.com/api` in production. Override either with `VITE_API_URL`; the Android app requires this variable to be set before building.
 
 ## Web deployment (Vercel + Render)
 
@@ -86,7 +86,7 @@ The frontend and API are separate services. The repository includes a Render Blu
 
 1. In Render, create a Blueprint instance from this GitHub repository and review the service and disk before confirming creation.
 2. The Blueprint generates `JWT_SECRET` and sets `PLANT_GUARDIAN_DB_PATH` to `/var/data/plantguardian.db`. Render supplies `PORT`.
-3. After the frontend has a Vercel URL, set `CORS_ORIGIN` in the Render service's environment to that exact origin, such as `https://your-project.vercel.app` (no path or trailing slash), then redeploy the API.
+3. After the frontend has a Vercel URL, set the Render `CORS_ORIGIN` environment variable to that exact origin, such as `https://your-project.vercel.app` (no path or trailing slash), then redeploy the API. The Render Blueprint leaves this value for you to set because the correct Vercel URL is deployment-specific.
 4. To enable Gemini features, add `GEMINI_API_KEY` as a secret environment variable in Render. Do not put it in this repository or in a `VITE_` variable.
 
 The persistent disk keeps the SQLite database across service restarts and deploys, but it is not a backup. Keep one API instance when using SQLite and arrange separate backups for important data. The existing local database is not uploaded or copied by deployment; it remains untouched on this computer.
@@ -95,7 +95,7 @@ The persistent disk keeps the SQLite database across service restarts and deploy
 
 1. Import the same GitHub repository into Vercel and set the project root to the repository root (`.`).
 2. Use `npm run build` as the build command and `dist` as the output directory.
-3. Add the build-time environment variable `VITE_API_BASE_URL` with the Render service URL ending in `/api`, for example `https://your-api.onrender.com/api`, then deploy.
+3. Add the build-time environment variable `VITE_API_URL` with `https://plant-guardian-2.onrender.com/api`, then deploy.
 4. Copy the Vercel production origin into Render's `CORS_ORIGIN` setting as described above.
 
 The Vercel URL serves the website; the Render URL serves the API. Verify the API at `/api/health`, then test registration, login, and plant data through the Vercel website. A deployment is not complete until both services are live and those checks pass.
@@ -106,13 +106,13 @@ The Android application wraps the existing React/Vite frontend; it does not repl
 
 ### Configure the production API
 
-The Android app must reach a running backend over HTTPS. Copy `.env.production.example` to `.env.production` and set `VITE_API_BASE_URL` to the public API base URL, including `/api`:
+The Android app must reach a running backend over HTTPS. Copy `.env.production.example` to `.env.production` and set `VITE_API_URL` to the public API base URL, including `/api`:
 
 ```powershell
 Copy-Item .env.production.example .env.production
 ```
 
-For example, `https://api.example.com/api`. Do not use `localhost` or a private LAN address in a build intended for users outside that network. If the backend has an explicit `CORS_ORIGIN` setting, include `https://localhost` to allow the Capacitor Android WebView origin. Keep Gemini and JWT secrets only in the backend environment.
+The example file is preconfigured for the existing Render API. Do not use `localhost` or a private LAN address in a build intended for users outside that network. If the backend has an explicit `CORS_ORIGIN` setting, include `https://localhost` to allow the Capacitor Android WebView origin. Keep Gemini and JWT secrets only in the backend environment.
 
 ### Generate and open the Android project
 

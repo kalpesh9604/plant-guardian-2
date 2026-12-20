@@ -1,34 +1,26 @@
-require("dotenv").config();
+require("dotenv").config({ path: require("node:path").join(__dirname, ".env") });
 
 const express = require("express");
-const cors = require("cors");
 const helmet = require("helmet");
 const db = require("./database/db");
+const corsMiddleware = require("./middleware/corsMiddleware");
+const {
+  apiErrorHandler,
+  logOperationalEvent,
+  requestObservability
+} = require("./services/observability");
 
 const app = express();
+app.set("trust proxy", 1);
 const PORT = process.env.PORT || 5000;
-const allowedOrigins = (
-  process.env.CORS_ORIGIN ||
-  "http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174,https://localhost"
-)
-  .split(",")
-  .map(origin => origin.trim())
-  .filter(Boolean);
 
 if (!process.env.JWT_SECRET || Buffer.byteLength(process.env.JWT_SECRET) < 32) {
   throw new Error("JWT_SECRET must be configured with at least 32 characters.");
 }
 
+app.use(requestObservability);
 app.use(helmet());
-app.use(cors({
-  origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-
-    callback(new Error("Origin is not allowed by CORS."));
-  }
-}));
+app.use(corsMiddleware);
 app.use(express.json({ limit: "1mb" }));
 
 require("./database/schema");
@@ -41,6 +33,14 @@ app.use("/api/ai/chat", require("./routes/chat"));
 app.use("/api/ai", require("./routes/ai"));
 app.use("/api/ai", require("./routes/imageAnalysis"));
 app.use("/api/dashboard", require("./routes/dashboard"));
+app.use("/api/memory", require("./routes/memory"));
+app.use("/api/propagation", require("./routes/propagation"));
+app.use("/api/soil", require("./routes/soil"));
+app.use("/api/privacy", require("./routes/privacy"));
+app.use("/api/lineage", require("./routes/lineage"));
+app.use("/api/data-quality", require("./routes/dataQuality"));
+app.use("/api/intelligence", require("./routes/intelligence"));
+app.use("/api/onboarding", require("./routes/onboarding"));
 app.get("/", (req, res) => {
   res.json({
     message: "Plant Guardian API is running!",
@@ -57,16 +57,8 @@ app.use((req, res) => {
   res.status(404).json({ message: "API endpoint not found." });
 });
 
-app.use((error, req, res, next) => {
-  console.error("Unhandled API error:", error.message);
-  if (res.headersSent) return next(error);
-
-  const status = error.status === 413 ? 413 : 500;
-  res.status(status).json({
-    message: status === 413 ? "Request body is too large." : "An unexpected server error occurred."
-  });
-});
+app.use(apiErrorHandler);
 
 app.listen(PORT, () => {
-  console.log(`Plant Guardian server running on port ${PORT}`);
+  logOperationalEvent("server_started", { operation: "express_api" });
 });

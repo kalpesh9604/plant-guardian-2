@@ -31,7 +31,7 @@ export async function apiRequest(endpoint, options = {}) {
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 401) {
       localStorage.removeItem("plantGuardianToken");
       localStorage.removeItem("plantGuardianUser");
       window.dispatchEvent(new Event("plantguardian:unauthorized"));
@@ -61,7 +61,7 @@ export async function apiBlob(endpoint, options = {}) {
 
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 401) {
       localStorage.removeItem("plantGuardianToken");
       localStorage.removeItem("plantGuardianUser");
       window.dispatchEvent(new Event("plantguardian:unauthorized"));

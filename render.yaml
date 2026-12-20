@@ -14,6 +14,8 @@ services:
         generateValue: true
       - key: PLANT_GUARDIAN_DB_PATH
         value: /var/data/plantguardian.db
+      - key: CORS_ORIGIN
+        sync: false
     disk:
       name: plant-guardian-sqlite
       mountPath: /var/data

@@ -29,6 +29,14 @@ dist-ssr
 !.env.example
 !.env.production.example
 
+# SQLite databases and journal files
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
 # Capacitor Android build artifacts
 android/.gradle/
 android/.idea/
