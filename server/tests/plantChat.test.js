@@ -40,5 +40,8 @@ test("returns specific, user-safe errors for Gemini failures", () => {
   assert.equal(getProviderErrorResponse({ status: 429 }).status, 429);
   assert.equal(getProviderErrorResponse({ error: { code: 503 } }).status, 503);
   assert.equal(getProviderErrorResponse({ status: 404 }).status, 503);
+  assert.equal(getProviderErrorResponse({ status: 504, error: { status: "UNAVAILABLE" } }).status, 504);
+  assert.equal(getProviderErrorResponse({ name: "TimeoutError" }).status, 504);
+  assert.equal(getProviderErrorResponse({ code: "ETIMEDOUT" }).status, 504);
   assert.equal(getProviderErrorResponse(new Error("network error")).status, 502);
 });

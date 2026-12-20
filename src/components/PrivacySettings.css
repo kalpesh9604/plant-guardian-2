@@ -1,0 +1,112 @@
+.privacy-settings {
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.privacy-card {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--pg-border, #e6e9ef);
+  border-radius: 12px;
+  background: var(--pg-card, #fff);
+  color: var(--pg-text, #273246);
+}
+
+.privacy-heading,
+.privacy-consent {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.privacy-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 7px;
+  color: #7772be;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.privacy-heading h3,
+.privacy-consent h4 {
+  margin: 0 0 6px;
+  color: var(--pg-text, #273246);
+}
+
+.privacy-heading h3 { font-size: 15px; }
+.privacy-consent h4 { font-size: 12px; }
+
+.privacy-heading p,
+.privacy-consent p,
+.privacy-consent li,
+.privacy-delete-form p,
+.privacy-status,
+.privacy-history p {
+  color: var(--pg-muted, #778092);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.privacy-heading p,
+.privacy-consent p,
+.privacy-delete-form p { margin: 0; }
+.privacy-consent { padding: 14px 0; border-top: 1px solid var(--pg-border, #e6e9ef); }
+.privacy-consent > div { min-width: 0; }
+.privacy-consent ul { margin: 7px 0; padding-left: 19px; }
+.privacy-consent li { margin: 3px 0; }
+.privacy-note { font-style: italic; }
+
+.privacy-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--pg-text, #273246);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.privacy-toggle input { width: 18px; height: 18px; accent-color: #625bb7; }
+.privacy-status { display: flex; align-items: center; gap: 8px; margin: 0; }
+
+.privacy-history { border-top: 1px solid var(--pg-border, #e6e9ef); padding-top: 12px; }
+.privacy-history summary { cursor: pointer; color: var(--pg-text, #273246); font-size: 11px; font-weight: 700; }
+.privacy-history ol { display: grid; gap: 7px; padding-left: 20px; color: var(--pg-muted, #778092); font-size: 10px; }
+
+.privacy-scope { margin: 0; color: var(--pg-muted, #778092); font-size: 10px; }
+.quality-findings { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.quality-findings li { display: grid; gap: 5px; padding: 11px; border: 1px solid var(--pg-border, #e6e9ef); border-radius: 9px; }
+.quality-findings strong { color: var(--pg-text, #273246); font-size: 11px; }
+.quality-findings span,
+.quality-findings small { color: var(--pg-muted, #778092); font-size: 10px; }
+.quality-findings .quality-evidence { overflow-wrap: anywhere; }
+.quality-findings p { margin: 0; color: var(--pg-muted, #778092); font-size: 10px; line-height: 1.45; }
+
+.privacy-delete-form { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--pg-border, #e6e9ef); }
+.privacy-delete-form label { display: grid; gap: 5px; color: var(--pg-text, #273246); font-size: 10px; font-weight: 700; }
+.privacy-delete-form input { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid var(--pg-border, #d9deea); border-radius: 8px; background: var(--pg-card, #fff); color: var(--pg-text, #273246); }
+.privacy-delete-button { justify-self: start; min-height: 38px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border: 1px solid #bd5b5b; border-radius: 8px; background: #fff5f5; color: #9c3434; font-size: 10px; font-weight: 700; }
+.privacy-delete-button:disabled { opacity: .55; cursor: not-allowed; }
+.privacy-message { margin: 0; color: #367451; font-size: 11px; }
+.privacy-message.is-error { color: #b13d3d; }
+
+.privacy-spin { animation: privacy-spin 1s linear infinite; }
+@keyframes privacy-spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 600px) {
+  .privacy-card { padding: 14px; }
+  .privacy-heading,
+  .privacy-consent { flex-direction: column; }
+  .privacy-heading .secondary-button { align-self: flex-start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .privacy-spin { animation: none; }
+}

@@ -2,6 +2,7 @@
 const express = require("express");
 const db = require("../database/db");
 const authenticateToken = require("../middleware/authMiddleware");
+const { createPlant } = require("../services/plantCreation");
 
 const router = express.Router();
 
@@ -67,26 +68,9 @@ router.post("/", (req, res) => {
     });
   }
 
-  const result = db.prepare(`
-    INSERT INTO plants (
-      user_id, name, species, location,
-      sunlight_preference, watering_interval_days, notes
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    req.user.id,
-    name.trim(),
-    species || null,
-    location || null,
-    sunlight_preference || null,
-    interval,
-    notes || null
-  );
-
-  const plant = db.prepare(`
-    SELECT * FROM plants
-    WHERE id = ? AND user_id = ?
-  `).get(result.lastInsertRowid, req.user.id);
+  const plant = createPlant(db, req.user.id, {
+    name, species, location, sunlight_preference, watering_interval_days: interval, notes
+  });
 
   res.status(201).json({
     message: "Plant added successfully!",
@@ -139,11 +123,13 @@ router.put("/:id", (req, res) => {
     location,
     sunlight_preference,
     watering_interval_days,
-    notes
+    notes,
+    status
   } = req.body || {};
 
   const updatedName = name ?? existing.name;
   const interval = watering_interval_days ?? existing.watering_interval_days;
+  const updatedStatus = status ?? existing.status;
 
   if (
     typeof updatedName !== "string" ||
@@ -158,6 +144,12 @@ router.put("/:id", (req, res) => {
   if (!Number.isInteger(interval) || interval < 1 || interval > 365) {
     return res.status(400).json({
       message: "Watering interval must be between 1 and 365 days."
+    });
+  }
+
+  if (!["active", "archived"].includes(updatedStatus)) {
+    return res.status(400).json({
+      message: "Plant status must be active or archived."
     });
   }
 
@@ -188,7 +180,8 @@ router.put("/:id", (req, res) => {
   db.prepare(`
     UPDATE plants
     SET name = ?, species = ?, location = ?,
-        sunlight_preference = ?, watering_interval_days = ?, notes = ?
+        sunlight_preference = ?, watering_interval_days = ?, notes = ?,
+        status = ?
     WHERE id = ? AND user_id = ?
   `).run(
     updatedName.trim(),
@@ -197,6 +190,7 @@ router.put("/:id", (req, res) => {
     updatedSunlight,
     interval,
     updatedNotes,
+    updatedStatus,
     plantId,
     req.user.id
   );

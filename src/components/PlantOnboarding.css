@@ -1,0 +1,8 @@
+.onboarding-modal { width: min(760px, calc(100vw - 24px)); max-height: min(88vh, 900px); overflow: auto; }
+.onboarding-fields, .onboarding-grid label { display: grid; gap: .5rem; min-width: 0; }
+.onboarding-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: .8rem; }
+.onboarding-photos { display: flex; flex-wrap: wrap; gap: .75rem; }
+.onboarding-photos img { display: block; width: 110px; height: 90px; object-fit: contain; }
+.onboarding-consent { display: flex !important; align-items: flex-start; gap: .5rem; }
+.onboarding-consent input { width: auto !important; }
+.onboarding-modal [role="alert"] { color: #c34436; }

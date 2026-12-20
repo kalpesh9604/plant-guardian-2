@@ -16,8 +16,8 @@ function WateringChart({ data }) {
             type="monotone"
             dataKey="count"
             name="Waterings"
-            stroke="#36845a"
-            fill="#dcefe1"
+            stroke="#7a70d2"
+            fill="#e9e5ff"
           />
         </AreaChart>
       </ResponsiveContainer>

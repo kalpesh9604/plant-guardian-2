@@ -6,13 +6,24 @@ process.env.JWT_SECRET = "test-only-secret-that-is-at-least-thirty-two-bytes";
 
 const express = require("express");
 const jwt = require("jsonwebtoken");
+const genai = require("@google/genai");
 const db = require("../database/db");
 require("../database/schema");
+const { setConsent } = require("../services/privacyConsent");
+
+genai.GoogleGenAI = class TestGoogleGenAI {
+  constructor() {
+    this.models = {
+      generateContent: async () => ({ text: "Check the soil moisture before watering." })
+    };
+  }
+};
 const chatRouter = require("../routes/chat");
 
 const app = express();
 app.use(express.json());
 app.use("/api/ai/chat", chatRouter);
+app.use("/api/lineage", require("../routes/lineage"));
 
 let server;
 let baseUrl;
@@ -113,7 +124,69 @@ test("chat sessions persist and remain isolated by authenticated user", async t 
   if (previousKey !== undefined) process.env.GEMINI_API_KEY = previousKey;
   assert.equal(unconfigured.status, 503);
 
-  for (let attempt = 0; attempt < 8; attempt += 1) {
+  process.env.GEMINI_API_KEY = "test-only-key";
+  const consentRequired = await fetch(
+    `${baseUrl}/sessions/${session.id}/messages`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${ownerToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ message: "How is my fern?" })
+    }
+  );
+  assert.equal(consentRequired.status, 428);
+  assert.equal((await consentRequired.json()).code, "AI_CONSENT_REQUIRED");
+  assert.equal(db.prepare(
+    "SELECT COUNT(*) AS count FROM ai_chat_messages WHERE session_id = ?"
+  ).get(session.id).count, 0);
+  setConsent(db, Number(jwt.verify(ownerToken, process.env.JWT_SECRET).id), "gemini_chat", true);
+  process.env.GEMINI_API_KEY = "test-only-key";
+  const consentedMessage = await fetch(
+    `${baseUrl}/sessions/${session.id}/messages`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${ownerToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ message: "How is my fern?" })
+    }
+  );
+  assert.equal(consentedMessage.status, 200);
+  const consentedResult = await consentedMessage.json();
+  assert.ok(consentedResult.lineageRunId);
+  assert.equal(consentedResult.messages[1].lineage.runId, consentedResult.lineageRunId);
+  assert.equal(consentedResult.messages[1].lineage.replayability, "traceable_only");
+  assert.match(consentedResult.messages[1].lineage.inputSnapshot.inputMessageSha256, /^[a-f0-9]{64}$/);
+  assert.doesNotMatch(JSON.stringify(consentedResult.messages[1].lineage), /How is my fern/);
+  assert.equal(db.prepare(
+    "SELECT COUNT(*) AS count FROM ai_chat_lineage WHERE user_id = ?"
+  ).get(jwt.verify(ownerToken, process.env.JWT_SECRET).id).count, 1);
+  const chatLineage = await fetch(
+    `${baseUrl.replace("/ai/chat", "")}/lineage/chat/${consentedResult.lineageRunId}`,
+    { headers: { Authorization: `Bearer ${ownerToken}` } }
+  );
+  assert.equal(chatLineage.status, 200);
+  assert.equal((await chatLineage.json()).lineage.run_id, consentedResult.lineageRunId);
+  const listedChatLineage = await fetch(
+    `${baseUrl.replace("/ai/chat", "")}/lineage/chat?limit=10`,
+    { headers: { Authorization: `Bearer ${ownerToken}` } }
+  );
+  assert.equal((await listedChatLineage.json()).lineage.length, 1);
+  const foreignChatLineage = await fetch(
+    `${baseUrl.replace("/ai/chat", "")}/lineage/chat/${consentedResult.lineageRunId}`,
+    { headers: { Authorization: `Bearer ${otherToken}` } }
+  );
+  assert.equal(foreignChatLineage.status, 404);
+  if (previousKey === undefined) {
+    delete process.env.GEMINI_API_KEY;
+  } else {
+    process.env.GEMINI_API_KEY = previousKey;
+  }
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
     const response = await fetch(
       `${baseUrl}/sessions/${session.id}/messages`,
       {
@@ -144,7 +217,7 @@ test("chat sessions persist and remain isolated by authenticated user", async t 
     `${baseUrl}/sessions/${session.id}/messages`,
     { headers: { Authorization: `Bearer ${ownerToken}` } }
   );
-  assert.deepEqual((await ownerMessages.json()).messages, []);
+  assert.equal((await ownerMessages.json()).messages.length, 2);
 
   db.prepare(`
     INSERT INTO ai_chat_messages (session_id, user_id, role, content)
@@ -154,7 +227,8 @@ test("chat sessions persist and remain isolated by authenticated user", async t 
     `${baseUrl}/sessions/${session.id}/messages`,
     { headers: { Authorization: `Bearer ${ownerToken}` } }
   );
-  assert.equal((await persistedMessages.json()).messages[0].content, "A saved answer");
+  const savedMessages = (await persistedMessages.json()).messages;
+  assert.equal(savedMessages[savedMessages.length - 1].content, "A saved answer");
 
   const deletedByOther = await fetch(`${baseUrl}/sessions/${session.id}`, {
     method: "DELETE",
@@ -169,5 +243,8 @@ test("chat sessions persist and remain isolated by authenticated user", async t 
   assert.equal(deletedByOwner.status, 200);
   assert.equal(db.prepare(
     "SELECT COUNT(*) AS count FROM ai_chat_messages WHERE session_id = ?"
+  ).get(session.id).count, 0);
+  assert.equal(db.prepare(
+    "SELECT COUNT(*) AS count FROM ai_chat_lineage WHERE session_id = ?"
   ).get(session.id).count, 0);
 });

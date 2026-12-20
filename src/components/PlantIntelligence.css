@@ -1,0 +1,34 @@
+.intelligence-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; }
+.intelligence-workspace h2, .intelligence-workspace h3, .intelligence-workspace h4, .intelligence-workspace p { margin: 0; }
+.intelligence-tabs { display: flex; flex-wrap: wrap; gap: .5rem; }
+.intelligence-workspace button, .intelligence-workspace select { font: inherit; padding: .55rem .8rem; border: 1px solid var(--border-color, #82909b); border-radius: .55rem; background: transparent; color: inherit; }
+.intelligence-workspace button { cursor: pointer; }
+.intelligence-workspace button[aria-pressed="true"] { outline: 2px solid #568bc5; }
+.intelligence-workspace label { display: grid; gap: .4rem; max-width: 24rem; }
+.intelligence-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: .8rem; }
+.intelligence-grid article, .intelligence-flag { border: 1px solid var(--border-color, #82909b); border-radius: .8rem; padding: 1rem; display: grid; gap: .45rem; overflow-wrap: anywhere; }
+.intelligence-workspace small { opacity: .8; }
+.intelligence-section, .intelligence-form { display: grid; gap: .8rem; }
+.intelligence-section, .intelligence-form, .intelligence-relations { grid-template-columns: minmax(0, 1fr); }
+.intelligence-report { min-width: 0; overflow-wrap: anywhere; }
+.plant-passport { border: 1px solid #529a77; border-radius: 12px; padding: 1rem; display: grid; gap: .4rem; }
+.intelligence-section, .intelligence-form, .intelligence-workspace fieldset, .intelligence-workspace label { min-width: 0; }
+.intelligence-workspace select, .intelligence-form input, .intelligence-form textarea { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.intelligence-section figure { margin: 0; }
+.intelligence-section img { width: 100%; max-height: 360px; object-fit: contain; }
+.intelligence-form textarea { font: inherit; color: inherit; background: transparent; border: 1px solid #82909b; border-radius: .5rem; min-height: 5rem; }
+.intelligence-graph { width: min(100%, 650px); margin: auto; }
+.intelligence-relations { display: grid; gap: .6rem; }
+.intelligence-relations article { border: 1px solid #82909b; border-radius: .6rem; padding: .7rem; }
+.region-image { position: relative; }
+.region-image img { display: block; width: 100%; height: auto; max-height: none; }
+.region-image span { position: absolute; border: 2px solid #ffb53c; pointer-events: none; }
+@media print {
+  body * { visibility: hidden !important; }
+  .intelligence-report, .intelligence-report * { visibility: visible !important; }
+  .intelligence-report { position: absolute; left: 0; top: 0; width: 100%; color: #111; background: white; }
+  .intelligence-report p { break-inside: avoid; }
+  .print-passport .intelligence-report { display: none; }
+  .print-passport .plant-passport, .print-passport .plant-passport * { visibility: visible !important; }
+  .print-passport .plant-passport { position: absolute; left: 0; top: 0; width: 90%; color: #111; background: white; }
+}

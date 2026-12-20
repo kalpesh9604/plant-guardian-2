@@ -1,8 +1,10 @@
 
 const express = require("express");
+const { randomUUID } = require("node:crypto");
 const db = require("../database/db");
 const authenticateToken = require("../middleware/authMiddleware");
 const { analyzePlant } = require("../services/plantAI");
+const { saveAnalysisLineage } = require("../services/analysisLineage");
 
 const router = express.Router();
 
@@ -41,7 +43,9 @@ router.post("/:plantId/analyze", (req, res) => {
     });
   }
 
-  const analysis = analyzePlant(plant, symptoms);
+  const analysisTime = new Date();
+  const analysis = analyzePlant(plant, symptoms, analysisTime);
+  const lineageRunId = randomUUID();
 
   // SAVE RECOMMENDATIONS
   const saveRecommendation = db.prepare(`
@@ -50,19 +54,73 @@ router.post("/:plantId/analyze", (req, res) => {
     )
     VALUES (?, ?, ?, ?)
   `);
+  const saveAssessment = db.prepare(`
+    INSERT INTO plant_memory_events (
+      plant_id, user_id, record_type, source_type, summary, event_data,
+      confidence, occurred_at
+    )
+    VALUES (?, ?, 'health_assessment', 'rule_based', ?, ?, NULL, ?)
+  `);
 
   const saveMany = db.transaction((recommendations) => {
+    const recommendationIds = [];
     for (const item of recommendations) {
-      saveRecommendation.run(
+      const saved = saveRecommendation.run(
         plantId,
         req.user.id,
         item.category,
         item.message
       );
+      recommendationIds.push(Number(saved.lastInsertRowid));
     }
+
+    const summary = `Rule-based health assessment: ${analysis.healthStatus} (${analysis.healthScore}/100)`;
+    const memoryEvent = saveAssessment.run(
+      plantId,
+      req.user.id,
+      summary,
+      JSON.stringify({
+        healthScore: analysis.healthScore,
+        healthStatus: analysis.healthStatus,
+        symptoms,
+        recommendations: analysis.recommendations,
+        lineageRunId
+      }),
+      analysis.analyzedAt.replace("T", " ").replace("Z", "")
+    );
+    const memoryEventId = Number(memoryEvent.lastInsertRowid);
+    saveAnalysisLineage(db, {
+      runId: lineageRunId,
+      userId: req.user.id,
+      plantId,
+      outputEventId: memoryEventId,
+      operation: "rule_based_assessment",
+      sourceType: "rule_based",
+      rulesetVersion: "plantAI-v1",
+      inputReferences: { plantId },
+      inputSnapshot: {
+        plant: {
+          id: plant.id,
+          name: plant.name,
+          species: plant.species,
+          sunlightPreference: plant.sunlight_preference,
+          wateringIntervalDays: plant.watering_interval_days,
+          lastWateredAt: plant.last_watered_at
+        },
+        symptoms,
+        analyzedAt: analysis.analyzedAt
+      },
+      outputReferences: { memoryEventId, recommendationIds },
+      limitations: [
+        "Rule-based screening, not a confirmed diagnosis.",
+        "Deterministic replay requires the same plant snapshot, symptoms, analysis time, and ruleset version."
+      ],
+      replayability: "deterministic"
+    });
+    return memoryEventId;
   });
 
-  saveMany(analysis.recommendations);
+  const memoryEventId = saveMany(analysis.recommendations);
 
   res.json({
     message: "Plant analysis completed!",
@@ -72,6 +130,8 @@ router.post("/:plantId/analyze", (req, res) => {
       species: plant.species
     },
     analysis,
+    memoryEventId,
+    lineageRunId,
     analysisType: "Rule-based plant care assessment"
   });
 });

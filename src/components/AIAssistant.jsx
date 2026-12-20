@@ -1,6 +1,7 @@
 import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { Bot, MessageCircle, Plus, Send, Trash2, User } from "lucide-react";
 import { apiRequest } from "../services/api";
+import AssistantCommands from "./AssistantCommands";
 import "./AIAssistant.css";
 
 const suggestedQuestions = [
@@ -9,7 +10,7 @@ const suggestedQuestions = [
   "What should I check before changing my watering routine?"
 ];
 
-function AIAssistant({ plants }) {
+function AIAssistant({ plants, onAddPlant, onOpenPlant, onChanged, onCareRecorded }) {
   const [sessions, setSessions] = useState([]);
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [selectedPlantId, setSelectedPlantId] = useState("");
@@ -17,6 +18,7 @@ function AIAssistant({ plants }) {
   const [draft, setDraft] = useState("");
   const [pendingMessage, setPendingMessage] = useState("");
   const [loadingSessions, setLoadingSessions] = useState(true);
+  const [loadingMessages, setLoadingMessages] = useState(false);
   const [creating, setCreating] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -26,22 +28,24 @@ function AIAssistant({ plants }) {
     try {
       const result = await apiRequest("/ai/chat/sessions");
       const nextSessions = result.sessions || [];
-      setSessions(nextSessions);
-      setSelectedSessionId(current =>
-        current && nextSessions.some(session => session.id === current)
-          ? current
-          : nextSessions[0]?.id || null
-      );
-      if (nextSessions[0]) {
-        setSelectedPlantId(nextSessions[0].plant_id
-          ? String(nextSessions[0].plant_id)
-          : "");
-      }
-      setError("");
+      startTransition(() => {
+        setSessions(nextSessions);
+        setSelectedSessionId(current =>
+          current && nextSessions.some(session => session.id === current)
+            ? current
+            : nextSessions[0]?.id || null
+        );
+        if (nextSessions[0]) {
+          setSelectedPlantId(nextSessions[0].plant_id
+            ? String(nextSessions[0].plant_id)
+            : "");
+        }
+        setError("");
+      });
     } catch (requestError) {
-      setError(requestError.message);
+      startTransition(() => setError(requestError.message));
     } finally {
-      setLoadingSessions(false);
+      startTransition(() => setLoadingSessions(false));
     }
   }, []);
 
@@ -52,6 +56,10 @@ function AIAssistant({ plants }) {
   useEffect(() => {
     if (!selectedSessionId) return undefined;
     let active = true;
+    startTransition(() => {
+      setMessages([]);
+      setLoadingMessages(true);
+    });
     apiRequest(`/ai/chat/sessions/${selectedSessionId}/messages`)
       .then(result => {
         if (active) {
@@ -62,6 +70,9 @@ function AIAssistant({ plants }) {
         if (active) {
           startTransition(() => setError(requestError.message));
         }
+      })
+      .finally(() => {
+        if (active) startTransition(() => setLoadingMessages(false));
       });
     return () => { active = false; };
   }, [selectedSessionId]);
@@ -120,7 +131,7 @@ function AIAssistant({ plants }) {
   async function sendMessage(event) {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || !selectedSessionId || sending) return;
+    if (!text || !selectedSessionId || sending || loadingMessages) return;
 
     setSending(true);
     setPendingMessage(text);
@@ -152,6 +163,9 @@ function AIAssistant({ plants }) {
   );
 
   return (
+    <>
+    <AssistantCommands plants={plants} onAddPlant={onAddPlant} onOpenPlant={onOpenPlant}
+      onChanged={onChanged} onCareRecorded={onCareRecorded} />
     <section className="assistant-layout">
       <aside className="assistant-history panel">
         <div className="assistant-history-heading">
@@ -163,7 +177,7 @@ function AIAssistant({ plants }) {
             type="button"
             className="primary-btn assistant-new-chat"
             onClick={createChat}
-            disabled={creating || sending}
+            disabled={creating || sending || loadingMessages}
           >
             <Plus size={16} /> {creating ? "Starting..." : "New chat"}
           </button>
@@ -198,7 +212,7 @@ function AIAssistant({ plants }) {
                 type="button"
                 className="assistant-session-select"
                 onClick={() => selectChat(session)}
-                disabled={sending}
+                disabled={sending || creating}
               >
                 <strong>{session.title}</strong>
                 <small>{session.plant_name || "General plant care"}</small>
@@ -209,7 +223,7 @@ function AIAssistant({ plants }) {
                 title="Delete conversation"
                 aria-label={`Delete ${session.title}`}
                 onClick={() => deleteChat(session.id)}
-                disabled={sending}
+                disabled={sending || creating}
               >
                 <Trash2 size={15} />
               </button>
@@ -259,6 +273,8 @@ function AIAssistant({ plants }) {
                 <Plus size={16} /> Start a new chat
               </button>
             </div>
+          ) : loadingMessages ? (
+            <p className="activity-empty" role="status">Loading conversation...</p>
           ) : messages.length === 0 ? (
             <div className="assistant-welcome">
               <div className="assistant-welcome-icon"><MessageCircle size={25} /></div>
@@ -286,6 +302,22 @@ function AIAssistant({ plants }) {
                     {message.role === "assistant" ? <Bot size={16} /> : <User size={16} />}
                   </span>
                   <p>{message.content}</p>
+                  {message.lineage && (
+                    <details className="assistant-lineage">
+                      <summary>View response provenance</summary>
+                      <dl>
+                        <div><dt>Run ID</dt><dd>{message.lineage.runId}</dd></div>
+                        <div><dt>Provider and model</dt><dd>{message.lineage.provider} · {message.lineage.model}</dd></div>
+                        <div><dt>Prompt version</dt><dd>{message.lineage.promptVersion}</dd></div>
+                        <div><dt>Input messages</dt><dd>{message.lineage.inputReferences.priorMessageIds.length + 1} message(s); content is not duplicated here</dd></div>
+                        <div><dt>Plant context</dt><dd>{message.lineage.inputSnapshot.plantContextIncluded ? "Included" : "Not included"}</dd></div>
+                        <div><dt>Replayability</dt><dd>Traceable only; exact replay is not guaranteed</dd></div>
+                      </dl>
+                      <ul>{message.lineage.limitations.map((limitation, index) => (
+                        <li key={`${message.lineage.runId}-${index}`}>{limitation}</li>
+                      ))}</ul>
+                    </details>
+                  )}
                 </article>
               ))}
             </div>
@@ -308,7 +340,7 @@ function AIAssistant({ plants }) {
             placeholder={selectedSessionId ? "Ask a plant-care question..." : "Start a new chat first"}
             maxLength={2000}
             rows={2}
-            disabled={!selectedSessionId || sending}
+            disabled={!selectedSessionId || sending || loadingMessages}
             aria-label="Message the plant-care assistant"
           />
           <div className="assistant-composer-footer">
@@ -316,7 +348,7 @@ function AIAssistant({ plants }) {
             <button
               type="submit"
               className="primary-btn"
-              disabled={!selectedSessionId || !draft.trim() || sending}
+              disabled={!selectedSessionId || !draft.trim() || sending || loadingMessages}
             >
               <Send size={16} /> {sending ? "Sending..." : "Send"}
             </button>
@@ -324,6 +356,7 @@ function AIAssistant({ plants }) {
         </form>
       </div>
     </section>
+    </>
   );
 }
 

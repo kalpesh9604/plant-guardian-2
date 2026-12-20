@@ -1,18 +1,25 @@
 import Auth from "./components/Auth";
 import { apiRequest } from "./services/api";
-import { formatDate, formatDateTime } from "./services/formatDate";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { formatDate } from "./services/formatDate";
+import { lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import {
   LayoutDashboard, Sprout, Activity, Droplets, Bell, Settings,
-  Plus, Leaf, Menu, X, CheckCircle, AlertTriangle, Brain, Trash2, Camera as CameraIcon,
-  LogOut, Pencil
+  Plus, Leaf, Menu, X, AlertTriangle, Brain, Camera as CameraIcon,
+  LogOut, Search, Sun, Moon
 } from "lucide-react";
 import Reminders from "./components/Reminders";
 import AIAssistant from "./components/AIAssistant";
+import Dashboard from "./components/Dashboard";
+import CommandPalette from "./components/CommandPalette";
+import PlantMemory from "./components/PlantMemory";
+import PlantIntelligence from "./components/PlantIntelligence";
+import PlantOnboarding from "./components/PlantOnboarding";
+import PlantCard from "./components/PlantCard";
+import PrivacySettings from "./components/PrivacySettings";
 import "./App.css";
 
 const WateringChart = lazy(() => import("./components/WateringChart"));
@@ -25,6 +32,19 @@ const emptyPlantForm = {
   watering_interval_days: 7,
   notes: ""
 };
+
+const navigationItems = [
+  { label: "Dashboard", icon: LayoutDashboard },
+  { label: "My Plants", icon: Sprout },
+  { label: "Monitoring", icon: Activity },
+  { label: "Plant Intelligence", icon: Activity },
+  { label: "AI Insights", icon: Brain },
+  { label: "AI Assistant", icon: Brain },
+  { label: "Irrigation", icon: Droplets },
+  { label: "Disease Detection", icon: Leaf },
+  { label: "Reminders", icon: Bell },
+  { label: "Settings", icon: Settings }
+];
 
 function App() {
   const [user, setUser] = useState(() => {
@@ -39,7 +59,7 @@ function App() {
   });
   const [plants, setPlants] = useState([]);
   const [careRecords, setCareRecords] = useState([]);
-  const [careLoading, setCareLoading] = useState(false);
+  const [careLoadedFor, setCareLoadedFor] = useState(null);
   const [careAction, setCareAction] = useState("watering");
   const [careObservation, setCareObservation] = useState("");
   const [careNotes, setCareNotes] = useState("");
@@ -56,12 +76,23 @@ function App() {
     wateringHistory: [],
     plantHealth: []
   });
+  const [recentActivities, setRecentActivities] = useState([]);
+  const [memoryInsights, setMemoryInsights] = useState([]);
+  const [reminders, setReminders] = useState([]);
+  const [plantsLoadedUserId, setPlantsLoadedUserId] = useState(null);
+  const [dashboardLoadedUserId, setDashboardLoadedUserId] = useState(null);
   const [active, setActive] = useState("Dashboard");
   const [dateFormat, setDateFormat] = useState(() =>
     localStorage.getItem("plantGuardianDateFormat") === "utc" ? "utc" : "local"
   );
+  const [theme, setTheme] = useState(() =>
+    localStorage.getItem("plantGuardianTheme") === "dark" ? "dark" : "light"
+  );
+  const [commandOpen, setCommandOpen] = useState(false);
   const [selected, setSelected] = useState(null);
   const [showForm, setShowForm] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [intelligenceTarget, setIntelligenceTarget] = useState(null);
   const [plantForm, setPlantForm] = useState(emptyPlantForm);
   const [editingPlantId, setEditingPlantId] = useState(null);
   const [plantSaving, setPlantSaving] = useState(false);
@@ -116,24 +147,63 @@ function App() {
   const refreshDashboardStats = useCallback(async () => {
     const result = await apiRequest("/dashboard/stats");
     setDashboardStats(result.stats);
+    setRecentActivities(result.recentActivities || []);
   }, []);
+
+  const refreshReminders = useCallback(async () => {
+    const result = await apiRequest("/reminders");
+    setReminders(result.reminders || []);
+  }, []);
+
+  const refreshMemoryInsights = useCallback(async () => {
+    const result = await apiRequest("/memory/insights");
+    setMemoryInsights(result.insights || []);
+  }, []);
+
+  const refreshDashboard = useCallback(async () => {
+    await Promise.all([
+      refreshDashboardStats(),
+      refreshReminders(),
+      refreshMemoryInsights()
+    ]);
+  }, [refreshDashboardStats, refreshMemoryInsights, refreshReminders]);
+
+  useEffect(() => {
+    localStorage.setItem("plantGuardianTheme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    function handleShortcut(event) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandOpen(true);
+      } else if (event.key === "Escape") {
+        setCommandOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, [user]);
 
   const loadCareRecords = useCallback(async (plantId, signal) => {
     if (!plantId) {
       setCareRecords([]);
+      setCareLoadedFor(null);
       return;
     }
 
     try {
       const result = await apiRequest(`/care/${plantId}`, { signal });
       setCareRecords(result.records || []);
+      setCareLoadedFor(plantId);
     } catch (error) {
       if (error.name !== "AbortError") {
         setAppError(error.message);
         setCareRecords([]);
+        setCareLoadedFor(plantId);
       }
-    } finally {
-      if (!signal?.aborted) setCareLoading(false);
     }
   }, []);
 
@@ -143,7 +213,10 @@ function App() {
     setUser(null);
     setPlants([]);
     setCareRecords([]);
-    setCareLoading(false);
+    setMemoryInsights([]);
+    setCareLoadedFor(null);
+    setPlantsLoadedUserId(null);
+    setDashboardLoadedUserId(null);
     setSelected(null);
     setActive("Dashboard");
     setAiSymptoms([]);
@@ -155,6 +228,8 @@ function App() {
     setImageAnalysisLoading(false);
     setImageAnalysisError("");
     setShowForm(false);
+    setShowOnboarding(false);
+    setIntelligenceTarget(null);
     setDashboardStats({
       totalPlants: 0,
       totalWaterings: 0,
@@ -163,6 +238,9 @@ function App() {
       wateringHistory: [],
       plantHealth: []
     });
+    setRecentActivities([]);
+    setReminders([]);
+    setCommandOpen(false);
     setAppError("");
   }, []);
 
@@ -173,15 +251,17 @@ function App() {
   }, [logout]);
 
   useEffect(() => {
-    backState.current = { active, showForm, mobileMenu };
-  }, [active, showForm, mobileMenu]);
+    backState.current = { active, showForm, showOnboarding, mobileMenu };
+  }, [active, showForm, showOnboarding, mobileMenu]);
 
   useEffect(() => {
     if (!isNative) return undefined;
 
     const listener = CapacitorApp.addListener("backButton", ({ canGoBack }) => {
       const state = backState.current;
-      if (state.showForm) {
+      if (state.showOnboarding) {
+        setShowOnboarding(false);
+      } else if (state.showForm) {
         setShowForm(false);
       } else if (state.mobileMenu) {
         setMobileMenu(false);
@@ -252,42 +332,65 @@ useEffect(() => {
       const result = await apiRequest("/plants");
       if (!active) return;
       setPlants(result.plants || []);
-      if (result.plants?.length) setCareLoading(true);
+      setPlantsLoadedUserId(user.id);
       setSelected(current =>
         result.plants?.some(plant => plant.id === current)
           ? current
           : result.plants?.[0]?.id || null
       );
     } catch (error) {
-      if (active) setAppError(error.message);
+      if (active) {
+        setAppError(error.message);
+        setPlantsLoadedUserId(user.id);
+      }
     }
   }
 
   async function loadStats() {
     try {
-      const result = await apiRequest("/dashboard/stats");
-      if (active) setDashboardStats(result.stats);
+      await refreshDashboard();
     } catch (error) {
       if (active) setAppError(error.message);
+    } finally {
+      if (active) setDashboardLoadedUserId(user.id);
     }
   }
 
   loadPlants();
   loadStats();
   return () => { active = false; };
-}, [user]);
+}, [user, refreshDashboard]);
 useEffect(() => {
-  if (!user || !selected) return;
+  if (!user || !selected) return undefined;
 
   const controller = new AbortController();
-  loadCareRecords(selected, controller.signal);
-  return () => controller.abort();
-}, [user, selected, loadCareRecords]);
+  let active = true;
+  apiRequest(`/care/${selected}`, { signal: controller.signal })
+    .then(result => {
+      if (active) {
+        setCareRecords(result.records || []);
+        setCareLoadedFor(selected);
+      }
+    })
+    .catch(error => {
+      if (active && error.name !== "AbortError") {
+        setAppError(error.message);
+        setCareRecords([]);
+        setCareLoadedFor(selected);
+      }
+    });
+
+  return () => {
+    active = false;
+    controller.abort();
+  };
+}, [user, selected]);
 
 if (!user) {
   return <Auth onAuthenticated={setUser} />;
 }
     const currentPlant = plants.find(p => p.id === selected) || plants[0] || null;
+    const dashboardLoading = plantsLoadedUserId !== user.id || dashboardLoadedUserId !== user.id;
 async function addCareRecord(e) {
   e.preventDefault();
 
@@ -313,8 +416,7 @@ async function addCareRecord(e) {
 
     await loadCareRecords(selected);
 
-    const result = await apiRequest("/dashboard/stats");
-    setDashboardStats(result.stats);
+    await refreshDashboard();
 
     setAppError("");
   } catch (error) {
@@ -325,8 +427,8 @@ async function addCareRecord(e) {
 }
 function selectPlant(plantId) {
   setSelected(plantId);
-  setCareLoading(true);
   setCareRecords([]);
+  setCareLoadedFor(null);
   setAiResult(null);
   setAiSymptoms([]);
   setImageAnalysis(null);
@@ -395,12 +497,13 @@ async function runImageAnalysis() {
   try {
     const formData = new FormData();
     formData.append("image", leafFile);
+    formData.append("symptoms", JSON.stringify(aiSymptoms));
 
     const data = await apiRequest(`/ai/${selected}/image-analysis`, {
       method: "POST",
       body: formData
     });
-    setImageAnalysis(data.analysis);
+    setImageAnalysis(data);
   } catch (error) {
     setImageAnalysisError(error.message);
   } finally {
@@ -408,7 +511,8 @@ async function runImageAnalysis() {
   }
 }
 
-function openPlantForm(plant = null) {
+function openPlantForm(plant = null, manual = false) {
+  if (!plant && !manual) { setShowOnboarding(true); return; }
   setEditingPlantId(plant?.id || null);
   setPlantForm(plant ? {
     name: plant.name || "",
@@ -419,6 +523,14 @@ function openPlantForm(plant = null) {
     notes: plant.notes || ""
   } : { ...emptyPlantForm });
   setShowForm(true);
+}
+
+function finishOnboarding(plant) {
+  setPlants(previous => previous.some(p => p.id === plant.id) ? previous : [...previous, plant]);
+  selectPlant(plant.id);
+  setShowOnboarding(false);
+  setActive("My Plants");
+  refreshDashboard().catch(error => setAppError(error.message));
 }
 
 async function addPlant(e) {
@@ -452,7 +564,7 @@ async function addPlant(e) {
     setEditingPlantId(null);
     setShowForm(false);
     setActive("My Plants");
-    await refreshDashboardStats();
+    await refreshDashboard();
     setAppError("");
   } catch (error) {
     setAppError(error.message);
@@ -476,15 +588,16 @@ async function removePlant(id) {
       else {
         setSelected(null);
         setCareRecords([]);
+        setCareLoadedFor(null);
       }
     }
-    await refreshDashboardStats();
+    await refreshDashboard();
   } catch (error) {
     setAppError(error.message);
   }
 }
     return (
-      <div className={`app-shell ${isNative ? "native-shell" : ""}`}>
+      <div className={`app-shell ${isNative ? "native-shell" : ""}`} data-theme={theme}>
         <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
           <div className="brand">
             <div className="brand-icon"><Sprout size={25} /></div>
@@ -493,19 +606,10 @@ async function removePlant(id) {
           </div>
 
           <p className="nav-label">WORKSPACE</p>
-          {[
-            ["Dashboard", LayoutDashboard],
-            ["My Plants", Sprout],
-            ["Monitoring", Activity],
-            ["AI Insights", Brain],
-            ["AI Assistant", Brain],
-            ["Irrigation", Droplets],
-            ["Disease Detection", Leaf],
-            ["Reminders", Bell],
-            ["Settings", Settings]
-          ].map(([label, Icon]) => (
-            <button key={label} className={`nav-link ${active === label ? "active" : ""}`}
-              onClick={() => { setActive(label); setMobileMenu(false); }}>
+          {navigationItems.map(({ label, icon: Icon }) => (
+            <button type="button" key={label} className={`nav-link ${active === label ? "active" : ""}`}
+              aria-current={active === label ? "page" : undefined}
+              onClick={() => { if (label === "Plant Intelligence") setIntelligenceTarget(null); setActive(label); setMobileMenu(false); }}>
               <Icon size={19} /> {label}
             </button>
           ))}
@@ -532,255 +636,74 @@ async function removePlant(id) {
 
         <main className="main-area">
           <header className="topbar">
-            <button className="mobile-menu" onClick={() => setMobileMenu(true)}><Menu /></button>
+            <button type="button" className="mobile-menu" aria-label="Open navigation" onClick={() => setMobileMenu(true)}><Menu /></button>
             <div><span className="breadcrumb">Workspace / </span><strong>{active}</strong></div>
             <div className="top-actions">
-              <span className="live-indicator"><i /> Manual care tracking</span>
-              <button className="icon-button" title="Reminders" onClick={() => setActive("Reminders")}><Bell size={19} /></button>
+              <button type="button" className="search-trigger" aria-label="Search pages and plants" onClick={() => setCommandOpen(true)}>
+                <Search size={16} /><span>Search pages and plants</span><kbd>Ctrl K</kbd>
+              </button>
+              <button
+                type="button"
+                className="icon-button theme-toggle"
+                aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+                title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+                onClick={() => setTheme(value => value === "dark" ? "light" : "dark")}
+              >
+                {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+              </button>
+              <button
+                type="button"
+                className="icon-button reminder-trigger"
+                aria-label={`Reminders, ${dashboardStats.pendingReminders} pending`}
+                title="Reminders"
+                onClick={() => setActive("Reminders")}
+              >
+                <Bell size={19} />
+                {dashboardStats.pendingReminders > 0 && <span className="notification-count">{dashboardStats.pendingReminders}</span>}
+              </button>
             </div>
           </header>
 
           <section className="content">
-            <div className="welcome-row">
-              <div>
-                <p className="eyebrow">YOUR GARDEN CHECK-IN</p>
-                <h1>{active === "Dashboard" ? "Your garden, at a glance." : active}</h1>
-                <p className="subheading">Monitor plant health and make smarter care decisions.</p>
+            {active !== "Dashboard" && (
+              <div className="welcome-row">
+                <div>
+                  <p className="eyebrow">YOUR GARDEN CHECK-IN</p>
+                  <h1>{active}</h1>
+                  <p className="subheading">Monitor plant health and make smarter care decisions.</p>
+                </div>
+                <button type="button" className="primary-button" onClick={() => openPlantForm()}><Plus size={18} /> Add a plant</button>
               </div>
-              <button className="primary-button" onClick={() => openPlantForm()}><Plus size={18} /> Add a plant</button>
-            </div>
+            )}
             {appError && <p className="auth-error" role="alert">{appError}</p>}
-            {!plants.length && active !== "My Plants" && active !== "Reminders" && active !== "Settings" && (
+            {!plants.length && active !== "Dashboard" && active !== "My Plants" && active !== "Reminders" && active !== "Settings" && active !== "AI Assistant" && active !== "Plant Intelligence" && (
               <div className="notice">
                 <Sprout size={18} />
                 <span>Your garden is empty. Add a plant to start tracking care and receive personalized guidance.</span>
               </div>
             )}
             {active === "Dashboard" && (
-    <>
-            
-            
-<div className="notice">
-  <Activity size={18} />
-  <span>
-    <strong>Plant care mode:</strong> Your garden data is connected to the database.
-    Add care records to receive personalized recommendations.
-  </span>
-</div>
-            <div className="stats-grid">
-             <Stat
-  icon={Sprout}
-  label="Total plants"
-  value={dashboardStats.totalPlants}
-  note="Registered plants"
-/>
-
-<Stat
-  icon={Droplets}
-  label="Total waterings"
-  value={dashboardStats.totalWaterings}
-  note="Recorded care activities"
-/>
-
-<Stat
-  icon={Bell}
-  label="Pending reminders"
-  value={dashboardStats.pendingReminders}
-  note="Upcoming plant care"
-/>
-
-<Stat
-  icon={CheckCircle}
-  label="Completed reminders"
-  value={dashboardStats.completedReminders}
-  note="Completed care tasks"
-/>
-            </div>
-
-            <div className="dashboard-grid">
-              <section className="panel chart-panel">
-  <div className="panel-heading">
-    <div>
-      <h3>Plant care activity</h3>
-      <p>Your recorded watering history</p>
-    </div>
-    <span className="tag">DATABASE</span>
-  </div>
-
-  {dashboardStats.wateringHistory?.length ? (
-    <Suspense fallback={<p className="activity-empty">Loading chart...</p>}>
-      <WateringChart data={dashboardStats.wateringHistory} />
-    </Suspense>
-  ) : (
-    <p className="activity-empty">No watering records during the last 7 days.</p>
-  )}
-</section>
-             {currentPlant && <section className="panel insight-panel">
-  <div className="panel-heading">
-    <div>
-      <h3><Brain size={18} /> Plant health overview</h3>
-      <p>Assessment from saved care information</p>
-    </div>
-  </div>
-
-  <div className="insight-icon">
-    <Sprout size={24} />
-  </div>
-
-  <h2>{currentPlant.name}</h2>
-  <p>
-    Current status: <strong>
-      {dashboardStats.plantHealth?.find(plant => plant.id === currentPlant.id)?.healthStatus || "Not assessed"}
-    </strong>
-  </p>
-
-  <p>
-    Rule-based guidance uses the plant's last watering and saved growing conditions.
-  </p>
-
-  <div className="reason-list">
-    <div>
-      <span>Plant species</span>
-      <strong>{currentPlant.species || "Not specified"}</strong>
-    </div>
-    <div>
-      <span>Watering interval</span>
-      <strong>{currentPlant.watering_interval_days || 7} days</strong>
-    </div>
-    <div>
-      <span>Sunlight preference</span>
-      <strong>{currentPlant.sunlight_preference || "Not specified"}</strong>
-    </div>
-  </div>
-
-  <small className="disclaimer">
-    This is a rule-based estimate, not a sensor reading or confirmed diagnosis.
-  </small>
-</section>}
-            </div>
-
-           <section className="panel plants-panel">
-  <div className="panel-heading">
-    <div>
-      <h3>Your plants</h3>
-      <p>Select a plant to view its details</p>
-    </div>
-    <button
-      className="text-button"
-      onClick={() => setActive("My Plants")}
-    >
-      View all
-    </button>
-  </div>
-
-  <div className="plant-list">
-    {plants.map(plant => (
-      <button
-        key={plant.id}
-        className={`plant-row ${selected === plant.id ? "plant-selected" : ""}`}
-        onClick={() => selectPlant(plant.id)}
-      >
-        <div className="plant-avatar">
-          <Leaf size={21} />
-        </div>
-
-        <div className="plant-name">
-          <strong>{plant.name}</strong>
-          <small>{plant.species || "Species not specified"}</small>
-        </div>
-
-        <div className="plant-health">
-          <strong>{dashboardStats.plantHealth?.find(item => item.id === plant.id)?.healthScore ?? "—"}/100</strong>
-          <small>{dashboardStats.plantHealth?.find(item => item.id === plant.id)?.healthStatus || "Not assessed"}</small>
-        </div>
-
-        <span className="status good">
-          Tracked
-        </span>
-      </button>
-    ))}
-  </div>
-</section>
-
-            {currentPlant && <div className="bottom-grid">
-  <section className="panel sensor-panel">
-    <div className="panel-heading">
-      <div>
-        <h3>Plant profile</h3>
-        <p>Stored plant information</p>
-      </div>
-      <span className="tag">DATABASE</span>
-    </div>
-
-    <div className="reason-list">
-      <div>
-        <span>Plant name</span>
-        <strong>{currentPlant.name}</strong>
-      </div>
-      <div>
-        <span>Species</span>
-        <strong>{currentPlant.species || "Not specified"}</strong>
-      </div>
-      <div>
-        <span>Location</span>
-        <strong>{currentPlant.location || "Not specified"}</strong>
-      </div>
-      <div>
-        <span>Watering interval</span>
-        <strong>{currentPlant.watering_interval_days || 7} days</strong>
-      </div>
-    </div>
-  </section>
-</div>}
-              
-            <section className="panel activity-panel">
-  <div className="panel-heading">
-    <div>
-      <h3>Plant Care History</h3>
-      <p>Records retrieved from your database</p>
-    </div>
-    <span className="tag">{careRecords.length} RECORDS</span>
-  </div>
-
-  {careLoading ? (
-    <p className="activity-empty">Loading care history...</p>
-  ) : careRecords.length === 0 ? (
-    <p className="activity-empty">
-      No care records yet. Start recording your plant-care activities.
-    </p>
-  ) : (
-    <div className="activity-list">
-      {careRecords.slice(0, 8).map(record => (
-        <div className="activity-item" key={record.id}>
-          <div className="activity-icon">
-            <Sprout size={18} />
-          </div>
-
-          <div className="activity-details">
-            <strong>
-              {record.action_type.charAt(0).toUpperCase() +
-                record.action_type.slice(1)}
-            </strong>
-
-            <small>
-              {record.observation || record.notes || "Care activity recorded"}
-            </small>
-
-            <small>
-              {formatDateTime(record.created_at, dateFormat)}
-            </small>
-          </div>
-
-          <span className="activity-status started">
-            SAVED
-          </span>
-        </div>
-      ))}
-    </div>
-  )}
-</section>
-              </>
-  )}  
+              <Dashboard
+                user={user}
+                plants={plants}
+                stats={dashboardStats}
+                loading={dashboardLoading}
+                activities={recentActivities}
+                memoryInsights={memoryInsights}
+                reminders={reminders}
+                dateFormat={dateFormat}
+                WateringChart={WateringChart}
+                onAddPlant={() => openPlantForm()}
+                onNavigate={label => setActive(label)}
+                onSelectPlant={plantId => {
+                  selectPlant(plantId);
+                  setActive("Monitoring");
+                }}
+                onRefresh={refreshDashboard}
+              />
+            )}
+            {active === "Plant Intelligence" && <PlantIntelligence key={intelligenceTarget?.id || "default"} plants={plants}
+              initialPlantId={intelligenceTarget?.id} initialView={intelligenceTarget?.view} />}
 
             
   {active === "My Plants" && (
@@ -835,44 +758,9 @@ async function removePlant(id) {
     </button>
   </form>
 </div>  
-      {plants.map(p => (
-        <div className="manage-row" key={p.id}>
-        <div>
-  <strong>{p.name}</strong>
-  {selected === p.id && (
-    <span className="tag" style={{ marginLeft: "10px" }}>
-      SELECTED
-    </span>
-  )}
-</div>
-
-          <div style={{ display: "flex", gap: "8px" }}>
-            <button
-  onClick={() => {
-    selectPlant(p.id);
-    setAiResult(null);
-    setAiSymptoms([]);
-  }}
-  disabled={selected === p.id}
->
-  {selected === p.id ? "Selected" : "Select Plant"}
-</button>
-            <button 
-              onClick={() => openPlantForm(p)}
-              title="Edit plant"
-            >
-              <Pencil size={16} /> Edit
-            </button>
-
-            <button
-              onClick={() => removePlant(p.id)}
-              title="Remove plant"
-            >
-              <Trash2 size={17} />
-            </button>
-          </div>
-        </div>
-      ))}
+      <div className="botanical-card-grid">{plants.map(p => <PlantCard key={p.id} plant={p}
+        selected={selected === p.id} onSelect={() => { selectPlant(p.id); setAiResult(null); setAiSymptoms([]); }}
+        onEdit={() => openPlantForm(p)} onRemove={() => removePlant(p.id)} />)}</div>
         </>
       )}
     </section>
@@ -880,60 +768,18 @@ async function removePlant(id) {
 
 
   {active === "Monitoring" && currentPlant && (
-  <section className="panel">
-    <div className="panel-heading">
-      <div>
-        <h3>Plant Care Monitoring</h3>
-        <p>Care information for {currentPlant.name}</p>
-      </div>
-      <span className="tag">SAVED RECORDS</span>
-    </div>
-
-    <div className="reason-list">
-      <div>
-        <span>Plant name</span>
-        <strong>{currentPlant.name}</strong>
-      </div>
-      <div>
-        <span>Species</span>
-        <strong>{currentPlant.species || "Not specified"}</strong>
-      </div>
-      <div>
-        <span>Watering interval</span>
-        <strong>{currentPlant.watering_interval_days || 7} days</strong>
-      </div>
-      <div>
-        <span>Total care records</span>
-        <strong>{careRecords.length}</strong>
-      </div>
-    </div>
-
-    <h3>Recent care observations</h3>
-
-    {careRecords.length === 0 ? (
-      <p>No observations recorded yet.</p>
-    ) : (
-      <div className="activity-list">
-        {careRecords.slice(0, 5).map(record => (
-          <div className="activity-item" key={record.id}>
-            <div className="activity-icon">
-              <Sprout size={18} />
-            </div>
-            <div className="activity-details">
-              <strong>{record.action_type}</strong>
-              <small>
-                {record.observation || record.notes || "No additional details"}
-              </small>
-              <small>
-                {formatDateTime(record.created_at, dateFormat)}
-              </small>
-            </div>
-          </div>
-        ))}
-      </div>
-    )}
-  </section>
-)}
+    <PlantMemory
+      plantId={currentPlant.id}
+      plant={currentPlant}
+      dateFormat={dateFormat}
+      onPlantUpdated={updated => {
+        setPlants(previous =>
+          previous.map(item => item.id === updated.id ? updated : item)
+        );
+        refreshDashboard().catch(error => setAppError(error.message));
+      }}
+    />
+  )}
 
   {active === "Irrigation" && currentPlant && (
   <section className="panel">
@@ -959,7 +805,9 @@ async function removePlant(id) {
       <div>
         <span>Last watering</span>
         <strong>
-          {careRecords.find(record => record.action_type === "watering")
+          {careLoadedFor !== currentPlant.id
+            ? "Loading..."
+            : careRecords.find(record => record.action_type === "watering")
             ? formatDate(
                 careRecords.find(record => record.action_type === "watering").created_at,
                 dateFormat
@@ -971,7 +819,9 @@ async function removePlant(id) {
       <div>
         <span>Total watering records</span>
         <strong>
-          {careRecords.filter(record => record.action_type === "watering").length}
+          {careLoadedFor === currentPlant.id
+            ? careRecords.filter(record => record.action_type === "watering").length
+            : "—"}
         </strong>
       </div>
     </div>
@@ -1102,18 +952,19 @@ async function removePlant(id) {
   <section className="panel">
     <div className="panel-heading">
       <div>
-        <h3><Leaf size={20} /> Plant Disease Detection</h3>
-        <p>Identify possible plant health problems using observed symptoms.</p>
+        <h3><Leaf size={20} /> Plant Health Assessment</h3>
+        <p>Review recorded symptoms and optional photo-based AI triage separately.</p>
       </div>
-      <span className="tag">SYMPTOM ANALYSIS</span>
+      <span className="tag">PLANT DOCTOR</span>
     </div>
 
     <div className="notice">
       <AlertTriangle size={20} />
       <span>
         Select the symptoms visible on {currentPlant.name}.
-        Results are rule-based guidance, not a confirmed medical or
-        laboratory diagnosis of plant disease.
+        Symptom-only results are rule-based guidance, not an AI diagnosis.
+        Photo results are uncertain AI-generated triage, not a confirmed
+        diagnosis or laboratory finding.
       </span>
     </div>
 
@@ -1151,8 +1002,11 @@ async function removePlant(id) {
     </div>
 
 <div className="panel" style={{ marginTop: "24px" }}>
-  <h3>Analyze Plant Photo with AI</h3>
-  <p>Take a photo or choose a clear image of the affected plant leaf.</p>
+  <h3>AI Plant Doctor photo assessment</h3>
+  <p>Take a clear photo of the affected plant or leaf. Your current photo,
+    selected symptoms, plant profile, recent care and health history, and up to
+    two saved reference photos are sent to Google Gemini to provide this
+    assessment.</p>
 
   {isNative && (
     <button
@@ -1206,8 +1060,8 @@ async function removePlant(id) {
 >
   <Brain size={18} />
   {imageAnalysisLoading
-    ? "Analyzing Photo..."
-    : "Analyze Photo with Gemini AI"}
+    ? "Assessing Photo..."
+    : "Run AI Plant Doctor"}
 </button>
 
 {imageAnalysisError && (
@@ -1216,43 +1070,126 @@ async function removePlant(id) {
 
 {imageAnalysis && (
   <div className="ai-results">
-    <h3>AI Photo Analysis Results</h3>
+    <h3>AI Plant Doctor results</h3>
+    <p>{imageAnalysis.analysis.summary}</p>
 
     <div className="reason-list">
       <div>
         <span>Plant identification</span>
-        <strong>{imageAnalysis.plantIdentification}</strong>
+        <strong>
+          {imageAnalysis.analysis.plantIdentification}
+          {imageAnalysis.analysis.scientificName !== "Unknown"
+            ? ` (${imageAnalysis.analysis.scientificName})`
+            : ""}
+        </strong>
       </div>
       <div>
         <span>Condition</span>
-        <strong>{imageAnalysis.condition}</strong>
+        <strong>{imageAnalysis.analysis.condition}</strong>
       </div>
       <div>
         <span>Possible issue</span>
-        <strong>{imageAnalysis.possibleIssue}</strong>
+        <strong>{imageAnalysis.analysis.possibleIssue}</strong>
       </div>
       <div>
         <span>Severity</span>
-        <strong>{imageAnalysis.severity}</strong>
+        <strong>{imageAnalysis.analysis.severity}</strong>
       </div>
     </div>
 
-    <h3>Visible evidence</h3>
-    <p>{imageAnalysis.visualEvidence}</p>
-
-    <h3>Recommendations</h3>
-    {imageAnalysis.recommendations?.map((item, index) => (
-      <div className="notice" key={index}>
-        <Sprout size={19} />
-        <span>{item}</span>
-      </div>
-    ))}
-
     <p className="subheading">
-      <strong>Limitations:</strong> {imageAnalysis.limitations}
+      <strong>Identification uncertainty:</strong>{" "}
+      {imageAnalysis.analysis.identificationUncertainty}
     </p>
     <p className="subheading">
-      AI assessment is an estimate, not a confirmed plant disease diagnosis.
+      Identification confidence is an uncalibrated AI estimate, not a
+      scientific probability:{" "}
+      {imageAnalysis.analysis.identificationConfidence === null
+        ? "not estimated"
+        : `${Math.round(imageAnalysis.analysis.identificationConfidence * 100)}%`}
+    </p>
+
+    <h3>Visible evidence</h3>
+    <p>{imageAnalysis.analysis.visualEvidence}</p>
+    <h3>Possible causes to consider</h3>
+    {imageAnalysis.analysis.possibleCauses.length === 0
+      ? <p>No specific cause was supported by the available evidence.</p>
+      : imageAnalysis.analysis.possibleCauses.map((cause, index) => (
+        <div className="notice" key={`${cause.category}-${cause.name}-${index}`}>
+          <Sprout size={19} />
+          <span>
+            <strong>{cause.category}: {cause.name}</strong>
+            <br />{cause.explanation}
+            <br /><strong>Evidence:</strong> {cause.evidence}
+          </span>
+        </div>
+      ))}
+
+    <h3>Comparison with saved photos</h3>
+    <p>{imageAnalysis.analysis.visualComparison}</p>
+    <p className="subheading">
+      Reviewed {imageAnalysis.memoryComparison.previousAssessmentsReviewed.length}
+      {" "}previous health assessment(s) and{" "}
+      {imageAnalysis.memoryComparison.careRecordsReviewed} care record(s);
+      compared {imageAnalysis.memoryComparison.previousPhotosCompared} saved
+      photo(s). History is context, not proof of cause or treatment effect.
+    </p>
+    <h3>Recorded health history considered</h3>
+    {imageAnalysis.memoryComparison.previousAssessmentsReviewed.length === 0
+      ? <p>No previous health assessments or diagnoses were recorded.</p>
+      : (
+        <ul>
+          {imageAnalysis.memoryComparison.previousAssessmentsReviewed.map(record => (
+            <li key={record.id}>
+              {record.sourceType === "ai_generated"
+                ? "Previous AI assessment"
+                : record.sourceType === "rule_based"
+                  ? "Previous rule-based assessment"
+                  : "Recorded health assessment"}
+              {" - "}{record.summary} ({record.occurredAt})
+            </li>
+          ))}
+        </ul>
+      )}
+
+    <h3>Recommended next steps</h3>
+    {imageAnalysis.analysis.recommendedActions.length === 0
+      ? <p>No action was recommended from the available evidence.</p>
+      : imageAnalysis.analysis.recommendedActions.map((item, index) => (
+      <div className="notice" key={index}>
+        <Sprout size={19} />
+        <span>
+          <strong>{item.action}</strong> ({item.urgency})
+          <br />{item.rationale}
+          <br /><strong>Precautions:</strong> {item.precautions}
+          <br /><strong>Reassess:</strong> {item.reassessAfter}
+        </span>
+      </div>
+    ))}
+    {imageAnalysis.analysis.needsMorePhotos && (
+      <p className="subheading">
+        <strong>More photos requested:</strong>{" "}
+        {imageAnalysis.analysis.requestedPhotoAngles.join(", ") ||
+          "Capture clear views of the whole plant and affected areas."}
+      </p>
+    )}
+    <h3>When to seek expert help</h3>
+    <p>{imageAnalysis.analysis.expertAttention}</p>
+    {imageAnalysis.analysis.treatmentPrecautions.length > 0 && (
+      <>
+        <h3>Treatment precautions</h3>
+        {imageAnalysis.analysis.treatmentPrecautions.map((item, index) => (
+          <p key={index}>{item}</p>
+        ))}
+      </>
+    )}
+
+    <p className="subheading">
+      <strong>Limitations:</strong> {imageAnalysis.analysis.limitations}
+    </p>
+    <p className="subheading">
+      Possible causes are unconfirmed visual estimates. The saved report is
+      recorded as AI-generated and does not establish a diagnosis or causation.
     </p>
   </div>
 )}
@@ -1307,10 +1244,25 @@ async function removePlant(id) {
 )}
 
 {active === "Reminders" && (
-  <Reminders plants={plants} onChange={refreshDashboardStats} dateFormat={dateFormat} />
+  <Reminders plants={plants} onChange={refreshDashboard} dateFormat={dateFormat} />
 )}
 
-{active === "AI Assistant" && <AIAssistant plants={plants} />}
+{active === "AI Assistant" && <AIAssistant plants={plants}
+  onAddPlant={() => openPlantForm()}
+  onOpenPlant={(id, view) => { setIntelligenceTarget({ id, view }); setActive("Plant Intelligence"); }}
+  onChanged={plant => setPlants(current => current.map(p => p.id === plant.id ? plant : p))}
+  onCareRecorded={() => refreshDashboard().catch(error => setAppError(error.message))} />}
+
+{!currentPlant && ["Monitoring", "AI Insights", "Irrigation", "Disease Detection"].includes(active) && (
+  <section className="page-empty">
+    <span><Sprout size={24} /></span>
+    <h2>Add a plant to get started</h2>
+    <p>This workspace uses your saved plant profile and care history. Add a plant to see relevant information here.</p>
+    <button type="button" className="primary-button" onClick={() => openPlantForm()}>
+      <Plus size={17} /> Add a plant
+    </button>
+  </section>
+)}
 
 {active === "Settings" && (
   <section className="panel settings-panel">
@@ -1339,9 +1291,17 @@ async function removePlant(id) {
         <option value="utc">UTC</option>
       </select>
     </label>
+    <label className="settings-preference">
+      Appearance
+      <select value={theme} onChange={event => setTheme(event.target.value)}>
+        <option value="light">Light theme</option>
+        <option value="dark">Dark theme</option>
+      </select>
+    </label>
     <p className="disclaimer">
       Your plant records are stored by the application server. Care tracking does not use physical sensors or automate watering.
     </p>
+    <PrivacySettings user={user} onAccountDeleted={logout} />
     <button className="secondary-button" onClick={() => {
       logout();
     }}>
@@ -1384,6 +1344,9 @@ async function removePlant(id) {
           <footer>Plant Guardian · Software-based plant care tracking</footer>
         </main>
 
+        {showOnboarding && <PlantOnboarding onClose={() => setShowOnboarding(false)}
+          onManual={() => { setShowOnboarding(false); openPlantForm(null, true); }}
+          onSaved={finishOnboarding} />}
         {showForm && <div className="modal-backdrop" onClick={() => setShowForm(false)}>
           <form className="modal" onSubmit={addPlant} onClick={e => e.stopPropagation()}>
             <h2>{editingPlantId ? "Edit plant" : "Add a new plant"}</h2>
@@ -1416,11 +1379,23 @@ async function removePlant(id) {
             </div>
           </form>
         </div>}
+        <CommandPalette
+          open={commandOpen}
+          onClose={() => setCommandOpen(false)}
+          navigation={navigationItems}
+          plants={plants}
+          onNavigate={label => {
+            setActive(label);
+            setMobileMenu(false);
+          }}
+          onSelectPlant={plantId => {
+            selectPlant(plantId);
+            setActive("Monitoring");
+            setMobileMenu(false);
+          }}
+        />
       </div>
     );
   }
 
-  function Stat({ icon: Icon, label, value, note }) {
-    return <div className="stat-card"><div className="stat-top"><span>{label}</span><Icon size={19} /></div><strong>{value}</strong><small>{note}</small></div>;
-  }
   export default App;

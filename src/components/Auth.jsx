@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Sprout } from "lucide-react";
 import { apiRequest } from "../services/api";
 import "./Auth.css";
 
@@ -45,7 +46,10 @@ function Auth({ onAuthenticated }) {
   return (
     <div className="auth-page">
       <form className="auth-card" onSubmit={handleSubmit}>
-        <div className="auth-brand">🌱 Plant Guardian</div>
+        <div className="auth-brand">
+          <span><Sprout size={24} /></span>
+          <div><strong>Plant Guardian</strong><small>PERSONAL PLANT CARE</small></div>
+        </div>
 
         <h1>
           {mode === "login" ? "Welcome back" : "Create your account"}

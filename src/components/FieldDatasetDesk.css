@@ -1,0 +1,38 @@
+.field-desk .field-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: .65rem;
+  margin: .7rem 0;
+}
+.field-desk .field-gallery button {
+  display: grid;
+  gap: .25rem;
+  text-align: left;
+  min-width: 0;
+  padding: .55rem;
+  border: 1px solid #5c927888;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.field-desk .field-gallery button[aria-pressed="true"] {
+  outline: 2px solid #42966a;
+}
+.field-desk .field-gallery img, .field-desk .field-placeholder {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.field-desk .field-placeholder {
+  display: grid;
+  place-items: center;
+  background: #21805716;
+  font-size: .8rem;
+}
+.field-desk pre {
+  max-height: 24rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.field-desk textarea { min-height: 5rem; max-width: 100%; }

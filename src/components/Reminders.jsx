@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { startTransition, useCallback, useEffect, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
-import { Bell, Check, Trash2 } from "lucide-react";
+import { Bell, CalendarDays, Check, ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import { apiRequest } from "../services/api";
 import { formatDateTime } from "../services/formatDate";
 
@@ -45,6 +45,48 @@ function getLocalDateTimeValue(date) {
   return localDate.toISOString().slice(0, 16);
 }
 
+function localDay(date) {
+  return Number.isFinite(date.getTime()) ? getLocalDateTimeValue(date).slice(0, 10) : "";
+}
+
+function weekStart(date) {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  start.setDate(start.getDate() - (start.getDay() + 6) % 7);
+  return start;
+}
+
+function CareCalendar({ reminders, selectedDay, onSelectDay }) {
+  const [start, setStart] = useState(() => weekStart(new Date()));
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = new Date(start);
+    date.setDate(date.getDate() + i);
+    return date;
+  });
+  function shiftWeek(amount) {
+    const next = new Date(start);
+    next.setDate(next.getDate() + amount * 7);
+    setStart(next);
+    onSelectDay("");
+  }
+  return <section className="care-calendar" aria-label="Care calendar">
+    <div className="care-calendar-heading"><h4><CalendarDays size={17} /> Care calendar</h4>
+      <div><button type="button" className="icon-button" aria-label="Previous week" onClick={() => shiftWeek(-1)}><ChevronLeft size={17} /></button>
+        <button type="button" className="icon-button" aria-label="Next week" onClick={() => shiftWeek(1)}><ChevronRight size={17} /></button></div>
+    </div>
+    <p>{days[0].toLocaleDateString(undefined, { month: "short", day: "numeric" })} – {days[6].toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</p>
+    <div className="care-calendar-days">{days.map(date => {
+      const key = localDay(date);
+      const count = reminders.filter(r => r.status === "pending" && localDay(new Date(r.due_at)) === key).length;
+      const label = date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+      return <button type="button" key={key} aria-label={`${label}, ${count} pending tasks`} aria-pressed={selectedDay === key}
+        onClick={() => onSelectDay(selectedDay === key ? "" : key)}>
+        <span>{date.toLocaleDateString(undefined, { weekday: "short" })}</span><strong>{date.getDate()}</strong><small>{count} tasks</small>
+      </button>;
+    })}</div>
+    {selectedDay && <button type="button" className="quiet-link" onClick={() => onSelectDay("")}>Show all reminders</button>}
+  </section>;
+}
+
 function Reminders({ plants, onChange, dateFormat }) {
   const [reminders, setReminders] = useState([]);
   const [reminderType, setReminderType] = useState("watering");
@@ -55,16 +97,18 @@ function Reminders({ plants, onChange, dateFormat }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [selectedDay, setSelectedDay] = useState("");
   const isNative = Capacitor.isNativePlatform();
   const selectedPlantId = plants.some(plant => plant.id === Number(plantId))
     ? plantId
     : plants[0]?.id || "";
+  const visibleReminders = selectedDay ? reminders.filter(r => localDay(new Date(r.due_at)) === selectedDay) : reminders;
 
   const loadReminders = useCallback(async () => {
     try {
       const result = await apiRequest("/reminders");
       const currentReminders = result.reminders || [];
-      setReminders(currentReminders);
+      startTransition(() => setReminders(currentReminders));
       if (isNative) {
         const permission = await LocalNotifications.checkPermissions();
         const pending = currentReminders.filter(reminder =>
@@ -76,11 +120,11 @@ function Reminders({ plants, onChange, dateFormat }) {
           });
         }
       }
-      setError("");
+      startTransition(() => setError(""));
     } catch (requestError) {
-      setError(requestError.message);
+      startTransition(() => setError(requestError.message));
     } finally {
-      setLoading(false);
+      startTransition(() => setLoading(false));
     }
   }, [isNative]);
 
@@ -198,12 +242,13 @@ function Reminders({ plants, onChange, dateFormat }) {
         </button>
       </form>
 
+      <CareCalendar reminders={reminders} selectedDay={selectedDay} onSelectDay={setSelectedDay} />
       <div className="reminder-list" aria-live="polite">
         {loading ? (
           <p className="activity-empty">Loading reminders...</p>
-        ) : reminders.length === 0 ? (
-          <p className="activity-empty">No reminders yet. Add a task above.</p>
-        ) : reminders.map(reminder => {
+        ) : visibleReminders.length === 0 ? (
+          <p className="activity-empty">{selectedDay ? "No reminders on this date." : "No reminders yet. Add a task above."}</p>
+        ) : visibleReminders.map(reminder => {
           const overdue = Boolean(reminder.is_overdue);
           return (
             <article className="reminder-item" key={reminder.id}>

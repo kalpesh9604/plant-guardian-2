@@ -1,4 +1,5 @@
-    const db = require("./db");
+const db = require("./db");
+const { runMigrations } = require("./migrate");
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
@@ -86,6 +87,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_ai_chat_messages_session_id
     ON ai_chat_messages(session_id, id);
 `);
+
+runMigrations(db);
 
 console.log("Plant Guardian database tables created!");
 

@@ -1,5 +1,5 @@
 
-function analyzePlant(plant, symptoms = []) {
+function analyzePlant(plant, symptoms = [], analyzedAt = new Date()) {
   let healthScore = 100;
   const recommendations = [];
 
@@ -7,7 +7,7 @@ function analyzePlant(plant, symptoms = []) {
     ? new Date(plant.last_watered_at)
     : null;
 
-  const now = new Date();
+  const now = analyzedAt;
 
   // WATERING ANALYSIS
   if (!lastWatered) {
@@ -138,7 +138,7 @@ const symptomRules = {
     healthScore,
     healthStatus,
     recommendations,
-    analyzedAt: new Date().toISOString()
+    analyzedAt: analyzedAt.toISOString()
   };
 }
 

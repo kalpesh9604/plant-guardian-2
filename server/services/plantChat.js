@@ -40,6 +40,14 @@ function getProviderErrorResponse(error) {
   const status = Number(error?.error?.code || error?.status || error?.code);
   const providerState = String(error?.error?.status || error?.status || "");
 
+  if (status === 504 || providerState === "DEADLINE_EXCEEDED" ||
+      error?.name === "TimeoutError" || error?.code === "ETIMEDOUT") {
+    return {
+      status: 504,
+      message: "The assistant timed out. Please try again."
+    };
+  }
+
   if (status === 429 || providerState === "RESOURCE_EXHAUSTED") {
     return {
       status: 429,
@@ -60,13 +68,6 @@ function getProviderErrorResponse(error) {
         : "Gemini is temporarily unavailable. Please try again shortly."
     };
   }
-  if (status === 504 || providerState === "DEADLINE_EXCEEDED") {
-    return {
-      status: 504,
-      message: "The assistant timed out. Please try again."
-    };
-  }
-
   return {
     status: 502,
     message: "The assistant could not complete this response. Please try again."

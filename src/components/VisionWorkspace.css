@@ -1,0 +1,21 @@
+.vision-workspace, .vision-pane, .vision-form { display: grid; gap: .85rem; min-width: 0; }
+.vision-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1rem; }
+.vision-pane, .vision-results { border: 1px solid #5c9278; border-radius: 16px; padding: 1rem; background: #2180570a; }
+.vision-pane label, .vision-form label { display: grid; gap: .35rem; min-width: 0; }
+.vision-pane input, .vision-pane select { min-width: 0; max-width: 100%; }
+.vision-pane canvas { display: block; width: 100%; height: auto; border-radius: 10px; background: #143e30; touch-action: none; cursor: crosshair; }
+.vision-pane canvas:focus-visible { outline: 3px solid #52b885; outline-offset: 3px; }
+.vision-tools { display: flex; flex-wrap: wrap; gap: .4rem; }
+.vision-tools button[aria-pressed="true"] { outline: 2px solid #42966a; }
+.vision-pane details { border-top: 1px solid #5c927866; padding-top: .65rem; }
+.vision-pane summary { cursor: pointer; }
+.vision-pane input[type="checkbox"], .vision-pane input[type="range"] { width: auto; }
+.vision-pane figure { margin: 0; min-width: 0; }
+.vision-pane figcaption { font-weight: 600; margin-bottom: .4rem; }
+.vision-pane .vision-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.vision-pane canvas[aria-label="Original"], .vision-pane canvas[aria-label="Ground truth"],
+.vision-pane canvas[aria-label="Prediction"], .vision-pane canvas[aria-label="Comparison"] { cursor: default; touch-action: auto; }
+.vision-validation { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); align-items: start; }
+@media (max-width: 850px) {
+  .vision-validation { grid-template-columns: minmax(0, 1fr); }
+}

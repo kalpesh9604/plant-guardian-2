@@ -16,6 +16,7 @@ app.use("/api/plants", require("../routes/plants"));
 app.use("/api/care", require("../routes/care"));
 app.use("/api/reminders", require("../routes/reminders"));
 app.use("/api/ai", require("../routes/ai"));
+app.use("/api/lineage", require("../routes/lineage"));
 app.use("/api/dashboard", require("../routes/dashboard"));
 
 test("authenticated plant-care workflows remain scoped to each account", async t => {
@@ -139,7 +140,28 @@ test("authenticated plant-care workflows remain scoped to each account", async t
     body: JSON.stringify({ symptoms: ["yellow leaves"] })
   });
   assert.equal(analysis.status, 200);
-  assert.ok((await analysis.json()).analysis.recommendations.length > 0);
+  const analysisResult = await analysis.json();
+  assert.ok(analysisResult.analysis.recommendations.length > 0);
+
+  const recordCountBeforeReplay = db.prepare(
+    "SELECT COUNT(*) AS count FROM plant_memory_events WHERE plant_id = ?"
+  ).get(plant.id).count;
+  const replayResponse = await fetch(
+    `${baseUrl}/lineage/${analysisResult.lineageRunId}/replay`,
+    { method: "POST", headers: ownerHeaders }
+  );
+  assert.equal(replayResponse.status, 200);
+  const replay = await replayResponse.json();
+  assert.equal(replay.reproduced, true);
+  assert.deepEqual(replay.replayed, replay.original);
+  assert.equal(db.prepare(
+    "SELECT COUNT(*) AS count FROM plant_memory_events WHERE plant_id = ?"
+  ).get(plant.id).count, recordCountBeforeReplay);
+  const foreignReplay = await fetch(
+    `${baseUrl}/lineage/${analysisResult.lineageRunId}/replay`,
+    { method: "POST", headers: { Authorization: `Bearer ${otherToken}` } }
+  );
+  assert.equal(foreignReplay.status, 404);
 
   const dashboard = await fetch(`${baseUrl}/dashboard/stats`, {
     headers: { Authorization: `Bearer ${token}` }

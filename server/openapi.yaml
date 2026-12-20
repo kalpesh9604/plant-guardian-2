@@ -1,0 +1,1234 @@
+openapi: 3.1.0
+info:
+  title: Plant Guardian Privacy, Provenance, and Memory API
+  version: 1.0.0
+  description: Owner-scoped privacy, data-quality, and analysis-lineage contracts.
+servers:
+  - url: /api
+security:
+  - bearerAuth: []
+paths:
+  /privacy/consents:
+    get:
+      summary: Read AI consent settings and change history
+      responses:
+        "200":
+          description: Current consent for every supported purpose and recent changes.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /privacy/consents/{purpose}:
+    put:
+      summary: Enable or revoke a purpose-specific AI consent
+      parameters:
+        - name: purpose
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [gemini_chat, gemini_image]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        "200":
+          description: Updated consent state and history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /privacy/export:
+    get:
+      summary: Export the authenticated account's saved data
+      responses:
+        "200":
+          description: JSON export with owner records and photo bytes encoded as base64.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [formatVersion, exportedAt, user]
+                properties:
+                  formatVersion:
+                    type: integer
+                    const: 1
+                  exportedAt:
+                    type: string
+                    format: date-time
+                  user:
+                    type: object
+                  photos:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        image_base64:
+                          type: string
+                          contentEncoding: base64
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /privacy/account:
+    delete:
+      summary: Permanently delete the authenticated account and cascading account data
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, confirmation]
+              properties:
+                currentPassword:
+                  type: string
+                  minLength: 1
+                confirmation:
+                  type: string
+                  description: Must exactly match the account email address.
+      responses:
+        "204":
+          description: Account and associated data deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: Password verification failed; no data was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /lineage:
+    get:
+      summary: List the authenticated user's analysis provenance records
+      parameters:
+        - name: plantId
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        "200":
+          description: Newest owner-scoped lineage records.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lineage]
+                properties:
+                  lineage:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Lineage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /lineage/{runId}:
+    get:
+      summary: Read one analysis lineage record owned by the authenticated user
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Owner-scoped analysis provenance record.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lineage]
+                properties:
+                  lineage:
+                    $ref: "#/components/schemas/Lineage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Lineage record is absent or not owned by the caller.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /lineage/{runId}/replay:
+    post:
+      summary: Recompute a compatible deterministic rule-based assessment without saving data
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Saved and replayed assessment outputs with an exact-match flag.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runId, replayability, reproduced, original, replayed, limitations]
+                properties:
+                  runId:
+                    type: string
+                    format: uuid
+                  replayability:
+                    type: string
+                    const: deterministic
+                  reproduced:
+                    type: boolean
+                  original:
+                    type: object
+                  replayed:
+                    type: object
+                  limitations:
+                    type: array
+                    items:
+                      type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Lineage record is absent or not owned by the caller.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Replay is unsupported or saved inputs/output are incomplete.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /lineage/chat:
+    get:
+      summary: List the authenticated user's chat-turn lineage records
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        "200":
+          description: Newest owner-scoped chat lineage records.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lineage]
+                properties:
+                  lineage:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChatLineage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /lineage/chat/{runId}:
+    get:
+      summary: Read one owner-scoped chat-turn lineage record
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Chat lineage with hashes and record references, not copied message text.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lineage]
+                properties:
+                  lineage:
+                    $ref: "#/components/schemas/ChatLineage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Chat lineage is absent or not owned by the caller.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /data-quality:
+    get:
+      summary: Review read-only findings for the authenticated user's plants
+      responses:
+        "200":
+          description: Conservative findings derived only from currently stored owner records.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [generatedAt, scope, plantsChecked, findings]
+                properties:
+                  generatedAt:
+                    type: string
+                    format: date-time
+                  scope:
+                    type: string
+                  plantsChecked:
+                    type: integer
+                    minimum: 0
+                  findings:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DataQualityFinding"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /memory/plants/{plantId}/events:
+    get:
+      summary: Read a page of the authenticated owner's plant timeline
+      parameters:
+        - name: plantId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: category
+          in: query
+          schema:
+            type: string
+            enum: [all, health, diagnoses, treatments, growth, observations, root_zone, soil, care, photos]
+            default: all
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        "200":
+          description: Owner-scoped, chronologically ordered timeline page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, nextCursor, hasMore]
+                properties:
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        source_type:
+                          type: string
+                        event_data:
+                          type: object
+                  nextCursor:
+                    type: [string, "null"]
+                  hasMore:
+                    type: boolean
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Plant is absent or not owned by the caller.
+    post:
+      summary: Record a user-reported plant memory event
+      parameters:
+        - name: plantId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [record_type, summary]
+              properties:
+                record_type:
+                  type: string
+                  enum: [observation, growth_milestone, environmental_observation, treatment_performed, treatment_outcome]
+                summary:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                details:
+                  type: string
+                  maxLength: 2000
+                occurred_at:
+                  type: string
+                  format: date-time
+                reported_stage:
+                  type: string
+                  enum: [germination, seedling, vegetative, budding, flowering, fruiting, dormancy, senescence, propagation, other]
+                  description: Optional user-reported stage for growth_milestone records only.
+                observation_context:
+                  type: string
+                  enum: [general, leaf_movement, light_response, flowering, seasonal_change, other]
+                  description: Optional user-reported category for observation records.
+                measurement:
+                  type: object
+                  required: [value, unit]
+                  description: Optional user-reported value. Environmental measurements also carry a measured-or-estimated basis; values are not converted or independently verified.
+                  properties:
+                    value:
+                      type: number
+                    unit:
+                      type: string
+                      minLength: 1
+                      maxLength: 30
+                    kind:
+                      type: string
+                      enum: [measured, estimated]
+                    type:
+                      type: string
+                      enum: [air_temperature, relative_humidity, light_intensity, soil_moisture, soil_ph, water_ph, water_conductivity, other]
+                    method:
+                      type: string
+                      maxLength: 120
+                outcome:
+                  type: string
+                  enum: [improved, no_change, worsened, unknown]
+                related_event_id:
+                  type: integer
+                  minimum: 1
+      responses:
+        "201":
+          description: Saved event with user_reported provenance.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event]
+                properties:
+                  event:
+                    type: object
+                    properties:
+                      source_type:
+                        type: string
+                        const: user_reported
+                      event_data:
+                        type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Plant is absent or not owned by the caller.
+  /memory/plants/{plantId}/root-zone-observations:
+    post:
+      summary: Record an owner-reported root-zone observation with an optional private photo
+      description: Root visibility, drainage, dimensions, and image quality are user-entered. Photos are stored privately and are not sent to an AI provider by this endpoint.
+      parameters:
+        - name: plantId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [summary, root_visibility]
+              properties:
+                summary:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                occurred_at:
+                  type: string
+                  format: date-time
+                root_visibility:
+                  type: string
+                  enum: [visible, partially_visible, not_visible, unknown]
+                root_notes:
+                  type: string
+                  maxLength: 2000
+                drainage_notes:
+                  type: string
+                  maxLength: 500
+                container_width:
+                  type: number
+                  exclusiveMinimum: 0
+                  maximum: 500
+                container_height:
+                  type: number
+                  exclusiveMinimum: 0
+                  maximum: 500
+                container_unit:
+                  type: string
+                  enum: [cm, in]
+                image_quality:
+                  type: string
+                  enum: [clear, partly_clear, unclear]
+                  description: Optional user description, not an automated image-quality assessment.
+                image:
+                  type: string
+                  format: binary
+                  description: Optional JPG, PNG, or WEBP image up to 5 MB.
+            encoding:
+              image:
+                contentType: image/jpeg, image/png, image/webp
+      responses:
+        "201":
+          description: Saved user-reported observation and optional private photo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event, photo]
+                properties:
+                  event:
+                    type: object
+                    properties:
+                      source_type:
+                        type: string
+                        const: user_reported
+                      photo_id:
+                        type: [integer, "null"]
+                      event_data:
+                        type: object
+                  photo:
+                    type: [object, "null"]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Plant is absent or not owned by the caller.
+        "413":
+          description: Image exceeds the 5 MB upload limit.
+  /soil/plants/{plantId}:
+    get:
+      summary: Read a page of the authenticated owner's soil samples for a plant
+      parameters:
+        - name: plantId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        "200":
+          description: Keyset-paginated records ordered by sample time, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [records, nextCursor, hasMore]
+                properties:
+                  records:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SoilSample"
+                  nextCursor:
+                    type: [string, "null"]
+                  hasMore:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Plant is absent or not owned by the caller.
+    post:
+      summary: Record an owner-reported soil sample
+      parameters:
+        - name: plantId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        description: At least one soil detail or measurement is required. pH requires a measured-or-estimated basis.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sampled_at]
+              properties:
+                sampled_at:
+                  type: string
+                  format: date-time
+                medium:
+                  type: string
+                  maxLength: 120
+                texture:
+                  type: string
+                  maxLength: 120
+                drainage:
+                  type: string
+                  maxLength: 500
+                ph_value:
+                  type: number
+                  minimum: 0
+                  maximum: 14
+                ph_basis:
+                  type: string
+                  enum: [measured, estimated]
+                ph_method:
+                  type: string
+                  maxLength: 120
+                notes:
+                  type: string
+                  maxLength: 2000
+      responses:
+        "201":
+          description: Saved soil sample with user_reported provenance.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sample]
+                properties:
+                  sample:
+                    $ref: "#/components/schemas/SoilSample"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Plant is absent or not owned by the caller.
+  /soil/{sampleId}:
+    delete:
+      summary: Delete an owned soil sample
+      parameters:
+        - name: sampleId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "204":
+          description: Soil sample deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Soil sample is absent or not owned by the caller.
+  /propagation/plants/{plantId}:
+    get:
+      summary: Read propagation records associated with an owner's plant
+      parameters:
+        - name: plantId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A keyset-paginated page of owner-scoped propagation records involving this plant.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [records, nextCursor, hasMore]
+                properties:
+                  records:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PropagationRecord"
+                  nextCursor:
+                    type: [string, "null"]
+                  hasMore:
+                    type: boolean
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Plant is absent or not owned by the caller.
+    post:
+      summary: Record the propagation origin of an owner's child plant
+      parameters:
+        - name: plantId
+          in: path
+          required: true
+          description: ID of the child plant being propagated.
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, started_at]
+              properties:
+                parent_plant_id:
+                  type: [integer, "null"]
+                  description: Optional existing parent plant owned by the caller.
+                method:
+                  type: string
+                  enum: [seed, cutting, division, air_layering, offset, grafting, tissue_culture, other]
+                status:
+                  type: string
+                  enum: [in_progress, survived, failed, unknown]
+                  default: in_progress
+                started_at:
+                  type: string
+                  format: date-time
+                outcome_at:
+                  type: [string, "null"]
+                  format: date-time
+                notes:
+                  type: string
+                  maxLength: 2000
+      responses:
+        "201":
+          description: Saved user-reported propagation relationship.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [propagation]
+                properties:
+                  propagation:
+                    $ref: "#/components/schemas/PropagationRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Child plant or optional parent plant is absent or not owned by the caller.
+        "409":
+          description: A propagation origin is already recorded for this child plant.
+  /propagation/{recordId}:
+    patch:
+      summary: Update the recorded result or notes for an owned propagation record
+      parameters:
+        - name: recordId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                status:
+                  type: string
+                  enum: [in_progress, survived, failed, unknown]
+                outcome_at:
+                  type: [string, "null"]
+                  format: date-time
+                notes:
+                  type: [string, "null"]
+                  maxLength: 2000
+      responses:
+        "200":
+          description: Updated owner-scoped propagation record.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [propagation]
+                properties:
+                  propagation:
+                    $ref: "#/components/schemas/PropagationRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Record is absent or not owned by the caller.
+    delete:
+      summary: Delete an owned propagation relationship without deleting its plants
+      parameters:
+        - name: recordId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "204":
+          description: Propagation record deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Record is absent or not owned by the caller.
+  /ai/{plantId}/analyze:
+    post:
+      summary: Run a deterministic rule-based plant assessment
+      parameters:
+        - name: plantId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                symptoms:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: string
+                    maxLength: 100
+      responses:
+        "200":
+          description: Assessment saved with deterministic rule-set provenance.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [analysis, memoryEventId, lineageRunId, analysisType]
+                properties:
+                  analysis:
+                    type: object
+                  memoryEventId:
+                    type: integer
+                  lineageRunId:
+                    type: string
+                    format: uuid
+                  analysisType:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /ai/{plantId}/image-analysis:
+    post:
+      summary: Request a Gemini photo assessment after explicit consent
+      parameters:
+        - name: plantId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image:
+                  type: string
+                  format: binary
+                symptoms:
+                  type: string
+                  description: Optional JSON-encoded list of user-reported symptoms.
+      responses:
+        "200":
+          description: Uncalibrated AI assessment saved with traceable provenance.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [analysis, memoryEventId, photoId, lineageRunId, analysisType]
+                properties:
+                  analysis:
+                    type: object
+                  memoryEventId:
+                    type: integer
+                  photoId:
+                    type: integer
+                  lineageRunId:
+                    type: string
+                    format: uuid
+                  analysisType:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "428":
+          description: Photo-assessment consent is disabled or outdated; no provider request was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentRequiredError"
+  /ai/chat/sessions/{sessionId}/messages:
+    post:
+      summary: Send a Gemini chat message after explicit consent
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+      responses:
+        "200":
+          description: Provider-generated reply persisted to the authenticated user's chat.
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "428":
+          description: Chat consent is disabled or outdated; no provider request was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentRequiredError"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: Invalid request data.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    Unauthorized:
+      description: Missing or invalid authentication.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+  schemas:
+    ApiError:
+      type: object
+      required: [message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        requestId:
+          type: string
+          format: uuid
+    ConsentRequiredError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          const: AI_CONSENT_REQUIRED
+        message:
+          type: string
+        requestId:
+          type: string
+          format: uuid
+    ConsentResponse:
+      type: object
+      required: [consents, history]
+      properties:
+        consents:
+          type: array
+          items:
+            type: object
+            required: [purpose, provider, enabled, disclosureVersion, dataCategories, retention, revocationNote]
+            properties:
+              purpose:
+                type: string
+                enum: [gemini_chat, gemini_image]
+              label:
+                type: string
+              provider:
+                type: string
+                const: google_gemini
+              enabled:
+                type: boolean
+              disclosureVersion:
+                type: string
+              updatedAt:
+                type: [string, "null"]
+              dataCategories:
+                type: array
+                items:
+                  type: string
+              retention:
+                type: string
+              revocationNote:
+                type: string
+        history:
+          type: array
+          items:
+            type: object
+            required: [id, purpose, enabled, disclosure_version, recorded_at]
+            properties:
+              id:
+                type: integer
+              purpose:
+                type: string
+              enabled:
+                type: integer
+                enum: [0, 1]
+              disclosure_version:
+                type: string
+              recorded_at:
+                type: string
+    Lineage:
+      type: object
+      required: [run_id, user_id, plant_id, output_event_id, operation, source_type, input_references, input_snapshot, output_references, limitations, replayability, created_at]
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        user_id:
+          type: integer
+        plant_id:
+          type: integer
+        output_event_id:
+          type: integer
+        operation:
+          type: string
+          enum: [rule_based_assessment, ai_plant_doctor]
+        source_type:
+          type: string
+          enum: [rule_based, ai_generated]
+        provider:
+          type: [string, "null"]
+        model:
+          type: [string, "null"]
+        ruleset_version:
+          type: [string, "null"]
+        prompt_version:
+          type: [string, "null"]
+        input_references:
+          type: object
+        input_snapshot:
+          type: object
+        output_references:
+          type: object
+        limitations:
+          type: array
+          items:
+            type: string
+        replayability:
+          type: string
+          enum: [deterministic, traceable_only]
+        created_at:
+          type: string
+    PropagationRecord:
+      type: object
+      required: [id, child_plant_id, child_name, method, status, started_at, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+        parent_plant_id:
+          type: [integer, "null"]
+        parent_name:
+          type: [string, "null"]
+        child_plant_id:
+          type: integer
+        child_name:
+          type: string
+        method:
+          type: string
+          enum: [seed, cutting, division, air_layering, offset, grafting, tissue_culture, other]
+        status:
+          type: string
+          enum: [in_progress, survived, failed, unknown]
+        started_at:
+          type: string
+        outcome_at:
+          type: [string, "null"]
+        notes:
+          type: [string, "null"]
+        created_at:
+          type: string
+        updated_at:
+          type: string
+    SoilSample:
+      type: object
+      required: [id, plant_id, user_id, sampled_at, source_type, medium, texture, drainage, ph_value, ph_basis, ph_method, notes, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+        plant_id:
+          type: integer
+        user_id:
+          type: integer
+        sampled_at:
+          type: string
+        source_type:
+          type: string
+          const: user_reported
+        medium:
+          type: [string, "null"]
+        texture:
+          type: [string, "null"]
+        drainage:
+          type: [string, "null"]
+        ph_value:
+          type: [number, "null"]
+        ph_basis:
+          type: [string, "null"]
+          enum: [measured, estimated, null]
+        ph_method:
+          type: [string, "null"]
+        notes:
+          type: [string, "null"]
+        created_at:
+          type: string
+        updated_at:
+          type: string
+    DataQualityFinding:
+      type: object
+      required: [code, severity, title, evidence, suggestion]
+      properties:
+        code:
+          type: string
+          enum:
+            - missing_species
+            - no_observation_recorded
+            - incomplete_measurement_metadata
+            - stale_observation
+            - invalid_care_interval
+            - impossible_growth_measurement
+            - possible_duplicate_records
+            - possible_duplicate_plants
+            - measurements_need_review
+            - inconsistent_measurement_units
+            - broken_relationships
+            - missing_analysis_lineage
+        severity:
+          type: string
+          const: info
+        plantId:
+          type: integer
+        plantName:
+          type: string
+        recordId:
+          type: integer
+        title:
+          type: string
+        evidence:
+          type: object
+        suggestion:
+          type: string
+    ChatLineage:
+      type: object
+      required: [run_id, user_id, session_id, user_message_id, assistant_message_id, provider, model, prompt_version, input_references, input_snapshot, output_references, limitations, replayability, created_at]
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        user_id:
+          type: integer
+        session_id:
+          type: integer
+        user_message_id:
+          type: integer
+        assistant_message_id:
+          type: integer
+        provider:
+          type: string
+          const: google_gemini
+        model:
+          type: string
+        prompt_version:
+          type: string
+        input_references:
+          type: object
+        input_snapshot:
+          type: object
+        output_references:
+          type: object
+        limitations:
+          type: array
+          items:
+            type: string
+        replayability:
+          type: string
+          const: traceable_only
+        created_at:
+          type: string
