@@ -33,7 +33,14 @@ test("Express trust proxy one-hop configuration works with rate limiting", async
 test("valid JSON requests reach routes", async t => {
   const app = express();
   app.use(requestObservability);
-  app.use(express.json({ limit: "1mb", strict: false }));
+  app.use(express.text({ type: ["application/json", "application/*+json"], limit: "1mb" }));
+  app.use((req, res, next) => {
+    if (typeof req.body === "string" && req.body.length) {
+      try { req.body = JSON.parse(req.body); }
+      catch (error) { error.status = 400; error.type = "entity.parse.failed"; return next(error); }
+    }
+    next();
+  });
   app.post("/json", (req, res) => res.json(req.body));
   app.use(apiErrorHandler);
   const server = await listen(app);
@@ -52,7 +59,14 @@ test("valid JSON requests reach routes", async t => {
 test("malformed JSON requests return a 400 response", async t => {
   const app = express();
   app.use(requestObservability);
-  app.use(express.json({ limit: "1mb", strict: false }));
+  app.use(express.text({ type: ["application/json", "application/*+json"], limit: "1mb" }));
+  app.use((req, res, next) => {
+    if (typeof req.body === "string" && req.body.length) {
+      try { req.body = JSON.parse(req.body); }
+      catch (error) { error.status = 400; error.type = "entity.parse.failed"; return next(error); }
+    }
+    next();
+  });
   app.post("/json", (req, res) => res.json(req.body));
   app.use(apiErrorHandler);
   const server = await listen(app);

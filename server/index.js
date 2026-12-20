@@ -21,7 +21,20 @@ if (!process.env.JWT_SECRET || Buffer.byteLength(process.env.JWT_SECRET) < 32) {
 app.use(requestObservability);
 app.use(helmet());
 app.use(corsMiddleware);
-app.use(express.json({ limit: "1mb", strict: false }));
+app.use(express.text({ type: ["application/json", "application/*+json"], limit: "1mb" }));
+app.use((req, res, next) => {
+  if (typeof req.body !== "string" || req.body.length === 0) {
+    return next();
+  }
+  try {
+    req.body = JSON.parse(req.body);
+    return next();
+  } catch (error) {
+    error.status = 400;
+    error.type = "entity.parse.failed";
+    return next(error);
+  }
+});
 
 require("./database/schema");
 
