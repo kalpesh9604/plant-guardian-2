@@ -33,7 +33,7 @@ test("Express trust proxy one-hop configuration works with rate limiting", async
 test("valid JSON requests reach routes", async t => {
   const app = express();
   app.use(requestObservability);
-  app.use(express.json({ limit: "1mb" }));
+  app.use(express.json({ limit: "1mb", strict: false }));
   app.post("/json", (req, res) => res.json(req.body));
   app.use(apiErrorHandler);
   const server = await listen(app);
@@ -52,7 +52,7 @@ test("valid JSON requests reach routes", async t => {
 test("malformed JSON requests return a 400 response", async t => {
   const app = express();
   app.use(requestObservability);
-  app.use(express.json({ limit: "1mb" }));
+  app.use(express.json({ limit: "1mb", strict: false }));
   app.post("/json", (req, res) => res.json(req.body));
   app.use(apiErrorHandler);
   const server = await listen(app);

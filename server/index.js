@@ -21,7 +21,7 @@ if (!process.env.JWT_SECRET || Buffer.byteLength(process.env.JWT_SECRET) < 32) {
 app.use(requestObservability);
 app.use(helmet());
 app.use(corsMiddleware);
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "1mb", strict: false }));
 
 require("./database/schema");
 
